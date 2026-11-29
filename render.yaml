@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: airforshare-unlimited
+    env: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: MAX_FILE_MB
+        value: 100
