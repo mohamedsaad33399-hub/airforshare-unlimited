@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AirForShare Unlimited — مشاركة خاصة</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; margin: 0; background: #0f172a; color: #e2e8f0; min-height: 100vh; }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 24px 16px 60px; }
+  h1 { font-size: 26px; margin: 6px 0 4px; }
+  .sub { color: #94a3b8; margin: 0 0 20px; line-height: 1.6; }
+  .card { background: #1e293b; border: 1px solid #334155; border-radius: 16px; padding: 20px; margin-bottom: 16px; }
+  label { display: block; font-size: 14px; color: #cbd5e1; margin: 12px 0 6px; }
+  input, textarea { width: 100%; background: #0f172a; border: 1px solid #475569; color: #f1f5f9; border-radius: 10px; padding: 12px; font-size: 16px; font-family: inherit; }
+  textarea { min-height: 140px; resize: vertical; line-height: 1.7; }
+  button { background: #2563eb; color: #fff; border: 0; border-radius: 10px; padding: 12px 18px; font-size: 16px; cursor: pointer; margin-top: 12px; }
+  button.secondary { background: #334155; }
+  button.danger { background: #dc2626; }
+  button:disabled { opacity: .5; cursor: wait; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .row button { flex: 1; min-width: 140px; }
+  .code { font-size: 32px; letter-spacing: 6px; font-weight: 800; text-align: center; background: #0f172a; border: 1px dashed #475569; border-radius: 12px; padding: 12px; margin: 10px 0; direction: ltr; }
+  .warn { background: #451a03; border: 1px solid #92400e; color: #fde68a; border-radius: 12px; padding: 12px 14px; line-height: 1.7; font-size: 14px; }
+  .ok { color: #86efac; font-size: 13px; }
+  .err { color: #fca5a5; font-size: 14px; min-height: 20px; }
+  .hidden { display: none !important; }
+  .drop { border: 2px dashed #475569; border-radius: 12px; padding: 28px 16px; text-align: center; color: #94a3b8; margin-top: 12px; }
+  .drop.over { border-color: #2563eb; color: #bfdbfe; background: #1e3a5f; }
+  .file { display: flex; align-items: center; gap: 10px; background: #0f172a; border: 1px solid #334155; border-radius: 10px; padding: 10px 12px; margin-top: 8px; }
+  .file .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file .size { color: #94a3b8; font-size: 13px; white-space: nowrap; }
+  .file a, .file button { margin: 0; padding: 8px 12px; font-size: 14px; text-decoration: none; }
+  .muted { color: #94a3b8; font-size: 13px; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+  .tabs button { flex: 1; }
+  .tabs button.active { background: #2563eb; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>📤 AirForShare Unlimited</h1>
+  <p class="sub">شارك نص أو ملفات مع فريق الشغل من أي تليفون — من غير حدود لعدد الملفات. الغرفة خاصة: اللي معاه الكود وكلمة السر بس يقدر يدخل.</p>
+
+  <div class="warn">🔒 <b>مهم:</b> أي ملف أو نص في الغرفة <b>بيتمسح نهائيًا أول ما الجلسة تخلص</b> — لما كل اللي في الغرفة يخرجوا، أو لما تدوس "إنهاء الجلسة وحذف كل حاجة". مفيش حاجة بتتخزن على السيرفر بعد الجلسة.</div>
+
+  <!-- Home -->
+  <div id="home" class="card">
+    <div class="tabs">
+      <button id="tabCreate" class="active" onclick="showTab('create')">إنشاء غرفة جديدة</button>
+      <button id="tabJoin" onclick="showTab('join')">الدخول لغرفة موجودة</button>
+    </div>
+    <div id="paneCreate">
+      <label>اسم الغرفة</label>
+      <input id="roomName" placeholder="مثال: غرفة المخزن">
+      <label>كلمة سر الغرفة (ابعتها للفريق مع الكود)</label>
+      <input id="createPass" type="password" placeholder="4 حروف على الأقل">
+      <label>تأكيد كلمة السر</label>
+      <input id="createPass2" type="password" placeholder="اكتبها تاني">
+      <div class="row"><button onclick="createRoom()">إنشاء الغرفة والدخول</button></div>
+    </div>
+    <div id="paneJoin" class="hidden">
+      <label>كود الغرفة (6 حروف)</label>
+      <input id="joinCode" placeholder="مثال: KN8HA9" style="text-transform:uppercase; letter-spacing:4px; text-align:center;">
+      <label>كلمة سر الغرفة</label>
+      <input id="joinPass" type="password" placeholder="كلمة السر">
+      <div class="row"><button onclick="joinRoom()">دخول الغرفة</button></div>
+    </div>
+    <p id="homeErr" class="err"></p>
+  </div>
+
+  <!-- Room -->
+  <div id="room" class="card hidden">
+    <h2 id="roomTitle" style="margin:0 0 4px;"></h2>
+    <p class="muted">ابعت الكود وكلمة السر للفريق بس — متنشروش في مكان عام.</p>
+    <div class="code" id="roomCode"></div>
+    <div class="row">
+      <button class="secondary" onclick="copyCode()">نسخ الكود</button>
+      <button class="secondary" onclick="leaveRoom()">خروج من الغرفة</button>
+      <button class="danger" onclick="endSession()">إنهاء الجلسة وحذف كل حاجة</button>
+    </div>
+    <p class="muted" id="onlineLine"></p>
+    <label>النص المشترك (بيتحفظ تلقائيًا وبيظهر لكل اللي في الغرفة)</label>
+    <textarea id="sharedText" placeholder="اكتب نص أو الصق لينك هنا..."></textarea>
+    <p><span id="saveState" class="ok"></span> <span id="textMeta" class="muted"></span></p>
+    <label>الملفات</label>
+    <div id="drop" class="drop">اسحب ملفات هنا أو <button type="button" class="secondary" style="margin:0 6px;" onclick="document.getElementById('fileInput').click()">اختر من تليفونك</button><input id="fileInput" type="file" multiple class="hidden"></div>
+    <div id="fileList"></div>
+    <p id="roomErr" class="err"></p>
+  </div>
+</div>
+
+<script>
+let code = '', password = '', userId = '', pollTimer = null, lastText = '', uploading = false;
+
+function showTab(t) {
+  document.getElementById('tabCreate').classList.toggle('active', t === 'create');
+  document.getElementById('tabJoin').classList.toggle('active', t === 'join');
+  document.getElementById('paneCreate').classList.toggle('hidden', t !== 'create');
+  document.getElementById('paneJoin').classList.toggle('hidden', t !== 'join');
+}
+function fmtSize(n) {
+  if (n < 1024) return n + ' بايت';
+  if (n < 1024*1024) return (n/1024).toFixed(1) + ' ك.ب';
+  if (n < 1024*1024*1024) return (n/1024/1024).toFixed(1) + ' ميجا';
+  return (n/1024/1024/1024).toFixed(2) + ' جيجا';
+}
+async function createRoom() {
+  const name = document.getElementById('roomName').value.trim() || 'غرفة مشاركة';
+  const p1 = document.getElementById('createPass').value;
+  const p2 = document.getElementById('createPass2').value;
+  const err = document.getElementById('homeErr');
+  if (p1.length < 4) { err.textContent = 'كلمة السر لازم تكون 4 حروف على الأقل'; return; }
+  if (p1 !== p2) { err.textContent = 'كلمة السر وتأكيدها مش زي بعض'; return; }
+  err.textContent = '';
+  try {
+    const r = await fetch('/api/rooms', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ name, password: p1 }) });
+    const d = await r.json();
+    if (!r.ok) { err.textContent = d.error || 'حصل خطأ'; return; }
+    enterRoom(d.code, p1, d.userId, name);
+  } catch (e) { err.textContent = 'مش قادر أوصل للسيرفر'; }
+}
+async function joinRoom() {
+  const c = document.getElementById('joinCode').value.trim().toUpperCase();
+  const p = document.getElementById('joinPass').value;
+  const err = document.getElementById('homeErr');
+  if (!c || !p) { err.textContent = 'اكتب الكود وكلمة السر'; return; }
+  err.textContent = '';
+  try {
+    const r = await fetch('/api/rooms/' + encodeURIComponent(c) + '/join', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ password: p }) });
+    const d = await r.json();
+    if (!r.ok) { err.textContent = d.error || 'حصل خطأ'; return; }
+    enterRoom(c, p, d.userId, d.name);
+    renderState(d);
+  } catch (e) { err.textContent = 'مش قادر أوصل للسيرفر'; }
+}
+function enterRoom(c, p, uid, name) {
+  code = c; password = p; userId = uid;
+  document.getElementById('home').classList.add('hidden');
+  document.getElementById('room').classList.remove('hidden');
+  document.getElementById('roomCode').textContent = code;
+  document.getElementById('roomTitle').textContent = 'غرفة: ' + name;
+  lastText = '';
+  pollTimer = setInterval(poll, 5000);
+  poll();
+}
+async function poll() {
+  if (!code) return;
+  try {
+    const r = await fetch('/api/rooms/' + encodeURIComponent(code) + '/state?password=' + encodeURIComponent(password) + '&userId=' + encodeURIComponent(userId));
+    const d = await r.json();
+    if (!r.ok) { if (r.status === 404) { alert('الغرفة اتمسحت (الجلسة خلصت)'); location.reload(); } return; }
+    renderState(d);
+  } catch (e) {}
+}
+function renderState(d) {
+  const ta = document.getElementById('sharedText');
+  if (document.activeElement !== ta && d.text !== lastText) { ta.value = d.text || ''; lastText = d.text || ''; }
+  if (d.textUpdatedAt) document.getElementById('textMeta').textContent = 'آخر تعديل: ' + new Date(d.textUpdatedAt).toLocaleTimeString('ar-EG');
+  document.getElementById('onlineLine').textContent = 'المتصلين دلوقتي: ' + (d.usersOnline || 0);
+  const list = document.getElementById('fileList');
+  list.innerHTML = '';
+  if (!d.files || !d.files.length) { list.innerHTML = '<p class="muted">لسه مفيش ملفات في الغرفة.</p>'; return; }
+  d.files.forEach(f => {
+    const div = document.createElement('div');
+    div.className = 'file';
+    div.innerHTML = '<span class="name"></span><span class="size"></span>';
+    div.querySelector('.name').textContent = f.name;
+    div.querySelector('.size').textContent = fmtSize(f.size);
+    const a = document.createElement('a');
+    a.href = '/api/rooms/' + encodeURIComponent(code) + '/files/' + encodeURIComponent(f.id) + '?password=' + encodeURIComponent(password);
+    a.textContent = 'تنزيل';
+    a.style.cssText = 'background:#2563eb;color:#fff;border-radius:10px;padding:8px 12px;';
+    const del = document.createElement('button');
+    del.textContent = 'حذف'; del.className = 'danger';
+    del.onclick = async () => {
+      await fetch('/api/rooms/' + encodeURIComponent(code) + '/files/' + encodeURIComponent(f.id), { method: 'DELETE', headers: {'x-password': password} });
+      poll();
+    };
+    div.appendChild(a); div.appendChild(del);
+    list.appendChild(div);
+  });
+}
+let saveTimer = null;
+document.getElementById('sharedText').addEventListener('input', () => {
+  document.getElementById('saveState').textContent = 'بيتحفظ...';
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(async () => {
+    const text = document.getElementById('sharedText').value;
+    lastText = text;
+    await fetch('/api/rooms/' + encodeURIComponent(code) + '/text', { method: 'POST', headers: {'Content-Type':'application/json','x-password': password,'x-user-id': userId}, body: JSON.stringify({ text }) });
+    document.getElementById('saveState').textContent = '✓ اتحفظ';
+  }, 800);
+});
+function copyCode() { navigator.clipboard.writeText(code).then(() => alert('الكود اتنسخ: ' + code)); }
+async function uploadFiles(files) {
+  if (!files.length || uploading) return;
+  uploading = true;
+  for (const f of files) {
+    try {
+      const r = await fetch('/api/rooms/' + encodeURIComponent(code) + '/files', { method: 'POST', headers: {'x-password': password, 'x-user-id': userId, 'x-file-name': encodeURIComponent(f.name), 'x-file-type': f.type || 'application/octet-stream'}, body: f });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) alert(d.error || 'فشل رفع ' + f.name);
+    } catch (e) { alert('فشل رفع ' + f.name); }
+  }
+  uploading = false;
+  document.getElementById('fileInput').value = '';
+  poll();
+}
+const drop = document.getElementById('drop');
+drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); uploadFiles(e.dataTransfer.files); });
+document.getElementById('fileInput').addEventListener('change', e => uploadFiles(e.target.files));
+async function leaveRoom() {
+  try { await fetch('/api/rooms/' + encodeURIComponent(code) + '/leave', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ userId }) }); } catch (e) {}
+  clearInterval(pollTimer); location.reload();
+}
+async function endSession() {
+  if (!confirm('متأكد؟ الجلسة هتخلص والغرفة والنص وكل الملفات هيتمسحوا نهائيًا من السيرفر، ومحدش هيقدر يرجعهم.')) return;
+  await fetch('/api/rooms/' + encodeURIComponent(code) + '/end', { method: 'POST', headers: {'x-password': password} });
+  clearInterval(pollTimer); alert('الجلسة خلصت وكل حاجة اتمسحت.'); location.reload();
+}
+window.addEventListener('beforeunload', () => {
+  if (code && userId) navigator.sendBeacon('/api/rooms/' + encodeURIComponent(code) + '/leave', JSON.stringify({ userId }));
+});
+</script>
+</body>
+</html>
