@@ -4,37 +4,43 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="icon" type="image/svg+xml" href="/public/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&display=swap" rel="stylesheet">
 <title>ابعت يا دولي — مشاركة خاصة</title>
 <style>
   * { box-sizing: border-box; }
-  body { font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; margin: 0; min-height: 100vh; color: #fff; background: linear-gradient(135deg, #7c3aed, #4f46e5 45%, #0ea5e9); background-size: 200% 200%; animation: gradientShift 14s ease infinite; }
-  body::before { content: ""; position: fixed; inset: 0; pointer-events: none; background: radial-gradient(circle at 15% 20%, rgba(255,255,255,0.22), transparent 42%), radial-gradient(circle at 85% 75%, rgba(103,232,249,0.28), transparent 45%), radial-gradient(circle at 80% 10%, rgba(167,139,250,0.30), transparent 40%); }
+  body { font-family: "Cairo", system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; margin: 0; min-height: 100vh; color: #fff; background: linear-gradient(160deg, #1c0f08 0%, #3b1d0d 35%, #7c2d12 68%, #14532d 100%); background-size: 200% 200%; animation: gradientShift 16s ease infinite; }
+  body::before { content: ""; position: fixed; inset: 0; pointer-events: none; background: radial-gradient(circle at 12% 15%, rgba(251,191,36,0.35), transparent 42%), radial-gradient(circle at 88% 80%, rgba(239,68,68,0.30), transparent 45%), radial-gradient(circle at 80% 8%, rgba(249,115,22,0.28), transparent 40%); }
   @keyframes gradientShift { 0% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } 100% { background-position: 0% 50%; } }
   .wrap { position: relative; max-width: 760px; margin: 0 auto; padding: 24px 16px 60px; }
-  h1 { font-size: 34px; font-weight: 800; margin: 6px 0 4px; background: linear-gradient(90deg, #ffffff, #67e8f9 55%, #c4b5fd); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .shaabi-strip { height: 12px; border-radius: 999px; background: repeating-linear-gradient(90deg, #eab308 0 26px, #dc2626 26px 52px, #16a34a 52px 78px, #0ea5e9 78px 104px); box-shadow: 0 4px 14px rgba(0,0,0,0.35); margin-bottom: 14px; }
+  h1 { font-size: 38px; font-weight: 900; margin: 6px 0 4px; background: linear-gradient(90deg, #fde047, #fb923c 55%, #ef4444); -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: 0 4px 24px rgba(251,146,60,0.35); }
   h2 { font-size: 22px; margin: 0 0 4px; }
-  .sub { color: rgba(255,255,255,0.85); margin: 0 0 20px; line-height: 1.6; }
-  .meme { background: #facc15; color: #000; font-weight: 800; font-size: 21px; text-align: center; border-radius: 14px; padding: 12px 14px; margin: 10px 0 14px; transform: rotate(-1deg); box-shadow: 0 6px 20px rgba(0,0,0,0.25); line-height: 1.6; }
-  .card { background: rgba(255,255,255,0.10); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border: 1px solid rgba(255,255,255,0.25); border-radius: 20px; padding: 20px; margin-bottom: 16px; box-shadow: 0 8px 32px rgba(0,0,0,0.25); }
+  .sub { color: rgba(255,255,255,0.88); margin: 0 0 8px; line-height: 1.7; }
+  .shaabi-tag { color: #fde68a; font-weight: 700; font-size: 15px; margin: 0 0 18px; line-height: 1.6; }
+  .meme { display: flex; align-items: center; gap: 14px; background: #facc15; color: #000; font-weight: 900; font-size: 21px; text-align: center; border-radius: 18px; padding: 12px 14px; margin: 12px 0 14px; transform: rotate(-1deg); box-shadow: 0 8px 24px rgba(0,0,0,0.35); line-height: 1.6; border: 3px solid #111827; }
+  .meme img { width: 118px; height: 118px; object-fit: contain; flex-shrink: 0; background: #fff; border: 4px solid #fff; outline: 3px solid #111827; border-radius: 16px; box-shadow: 0 4px 14px rgba(0,0,0,0.35); }
+  .meme span { flex: 1; }
+  .card { background: rgba(28,15,8,0.55); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border: 1px solid rgba(251,191,36,0.35); border-radius: 20px; padding: 20px; margin-bottom: 16px; box-shadow: 0 8px 32px rgba(0,0,0,0.35); }
   label { display: block; font-size: 14px; color: rgba(255,255,255,0.92); margin: 12px 0 6px; }
-  input, textarea { width: 100%; background: rgba(15,23,42,0.55); border: 1px solid rgba(255,255,255,0.25); color: #fff; border-radius: 12px; padding: 12px; font-size: 16px; font-family: inherit; }
+  input, textarea { width: 100%; background: rgba(15,23,42,0.55); border: 1px solid rgba(251,191,36,0.35); color: #fff; border-radius: 12px; padding: 12px; font-size: 16px; font-family: inherit; }
   input::placeholder, textarea::placeholder { color: rgba(255,255,255,0.55); }
-  input:focus, textarea:focus { outline: none; border-color: #67e8f9; box-shadow: 0 0 0 3px rgba(103,232,249,0.35); }
+  input:focus, textarea:focus { outline: none; border-color: #fbbf24; box-shadow: 0 0 0 3px rgba(251,191,36,0.35); }
   textarea { min-height: 140px; resize: vertical; line-height: 1.7; }
-  button { background: linear-gradient(135deg, #06b6d4, #8b5cf6); color: #fff; border: 0; border-radius: 14px; padding: 12px 18px; font-size: 16px; font-weight: 700; cursor: pointer; margin-top: 12px; box-shadow: 0 4px 16px rgba(6,182,212,0.45); transition: transform 0.15s ease, box-shadow 0.15s ease; }
-  button:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(139,92,246,0.55); }
+  button { background: linear-gradient(135deg, #f97316, #dc2626); color: #fff; border: 0; border-radius: 14px; padding: 12px 18px; font-size: 16px; font-weight: 800; cursor: pointer; margin-top: 12px; box-shadow: 0 4px 16px rgba(249,115,22,0.5); transition: transform 0.15s ease, box-shadow 0.15s ease; }
+  button:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(220,38,38,0.55); }
   button.secondary { background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.25); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); box-shadow: none; }
-  button.danger { background: linear-gradient(135deg, #f43f5e, #dc2626); box-shadow: 0 4px 16px rgba(244,63,94,0.45); }
+  button.danger { background: linear-gradient(135deg, #f43f5e, #991b1b); box-shadow: 0 4px 16px rgba(244,63,94,0.45); }
   button:disabled { opacity: .5; cursor: wait; transform: none; }
   .row { display: flex; gap: 10px; flex-wrap: wrap; }
   .row button { flex: 1; min-width: 140px; }
-  .code { font-size: 34px; letter-spacing: 6px; font-weight: 800; text-align: center; color: #fff; background: linear-gradient(rgba(15,23,42,0.6), rgba(15,23,42,0.6)) padding-box, linear-gradient(135deg, #06b6d4, #8b5cf6, #67e8f9) border-box; border: 2px solid transparent; border-radius: 16px; padding: 12px; margin: 10px 0; direction: ltr; text-shadow: 0 0 18px rgba(103,232,249,0.6); box-shadow: 0 0 28px rgba(103,232,249,0.35); }
+  .code { font-size: 34px; letter-spacing: 6px; font-weight: 800; text-align: center; color: #fff; background: linear-gradient(rgba(15,23,42,0.6), rgba(15,23,42,0.6)) padding-box, linear-gradient(135deg, #f59e0b, #ef4444, #facc15) border-box; border: 2px solid transparent; border-radius: 16px; padding: 12px; margin: 10px 0; direction: ltr; text-shadow: 0 0 18px rgba(251,191,36,0.6); box-shadow: 0 0 28px rgba(251,191,36,0.35); }
   .warn { background: rgba(69,26,3,0.55); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border: 1px solid rgba(251,191,36,0.5); color: #fde68a; border-radius: 12px; padding: 12px 14px; line-height: 1.7; font-size: 14px; }
   .ok { color: #86efac; font-size: 13px; }
   .err { color: #fca5a5; font-size: 14px; min-height: 20px; }
   .hidden { display: none !important; }
-  .drop { border: 2px dashed rgba(103,232,249,0.7); border-radius: 16px; padding: 28px 16px; text-align: center; color: rgba(255,255,255,0.85); margin-top: 12px; background: rgba(255,255,255,0.08); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
-  .drop.over { border-color: #67e8f9; color: #fff; background: rgba(103,232,249,0.18); box-shadow: 0 0 24px rgba(103,232,249,0.35); }
+  .drop { border: 2px dashed rgba(251,191,36,0.7); border-radius: 16px; padding: 28px 16px; text-align: center; color: rgba(255,255,255,0.85); margin-top: 12px; background: rgba(255,255,255,0.08); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+  .drop.over { border-color: #facc15; color: #fff; background: rgba(251,191,36,0.18); box-shadow: 0 0 24px rgba(251,191,36,0.35); }
   .file { display: flex; align-items: center; gap: 10px; background: rgba(15,23,42,0.45); border: 1px solid rgba(255,255,255,0.20); border-radius: 12px; padding: 10px 12px; margin-top: 8px; }
   .file .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .file .size { color: rgba(255,255,255,0.70); font-size: 13px; white-space: nowrap; }
@@ -42,15 +48,18 @@
   .muted { color: rgba(255,255,255,0.75); font-size: 13px; }
   .tabs { display: flex; gap: 8px; margin-bottom: 12px; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15); border-radius: 999px; padding: 6px; }
   .tabs button { flex: 1; margin-top: 0; background: transparent; border: 1px solid transparent; border-radius: 999px; box-shadow: none; }
-  .tabs button.active { background: linear-gradient(135deg, #06b6d4, #8b5cf6); box-shadow: 0 4px 14px rgba(139,92,246,0.45); }
-  @media (max-width: 520px) { h1 { font-size: 28px; } .meme { font-size: 18px; } .code { font-size: 26px; letter-spacing: 4px; } .card { padding: 16px; } }
+  .tabs button.active { background: linear-gradient(135deg, #f97316, #dc2626); box-shadow: 0 4px 14px rgba(249,115,22,0.45); }
+  .shaabi-foot { text-align: center; color: #fde68a; font-weight: 700; font-size: 14px; margin-top: 8px; line-height: 1.7; }
+  @media (max-width: 520px) { h1 { font-size: 30px; } .meme { font-size: 18px; } .meme img { width: 92px; height: 92px; } .code { font-size: 26px; letter-spacing: 4px; } .card { padding: 16px; } }
 </style>
 </head>
 <body>
 <div class="wrap">
+  <div class="shaabi-strip"></div>
   <h1>📤 ابعت يا دولي</h1>
-  <div class="meme">يارب صبحنا وربحنا وبين عبادك ما تفضحنا 🙏</div>
+  <div class="meme"><img src="/public/meme.png" alt="يارب صبحنا وربحنا"><span>يارب صبحنا وربحنا وبين عبادك ما تفضحنا 🙏</span></div>
   <p class="sub">شارك نص أو ملفات مع فريق الشغل من أي تليفون — من غير حدود لعدد الملفات. الغرفة خاصة: اللي معاه الكود وكلمة السر بس يقدر يدخل.</p>
+  <p class="shaabi-tag">☕ من قلب الشارع المصري — ابعتها وخلاص، يا دولي 🇪🇬</p>
 
   <div class="warn">🔒 <b>مهم:</b> أي ملف أو نص في الغرفة <b>بيتمسح نهائيًا أول ما الجلسة تخلص</b> — لما كل اللي في الغرفة يخرجوا، أو لما تدوس "إنهاء الجلسة وحذف كل حاجة". مفيش حاجة بتتخزن على السيرفر بعد الجلسة.</div>
 
@@ -98,6 +107,7 @@
     <div id="fileList"></div>
     <p id="roomErr" class="err"></p>
   </div>
+  <p class="shaabi-foot">✦ ابعت يا دولي ✦ — من الشارع للشغل، من غير وجع دماغ ✦</p>
 </div>
 
 <script>
