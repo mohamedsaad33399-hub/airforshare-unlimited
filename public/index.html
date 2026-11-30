@@ -52,6 +52,13 @@
   .tabs button { flex: 1; margin-top: 0; background: transparent; border: 1px solid transparent; border-radius: 999px; box-shadow: none; }
   .tabs button.active { background: linear-gradient(135deg, #f97316, #dc2626); box-shadow: 0 4px 14px rgba(249,115,22,0.45); }
   .shaabi-foot { text-align: center; color: #fde68a; font-weight: 700; font-size: 14px; margin-top: 8px; line-height: 1.7; }
+  .chat-log { background: rgba(15,23,42,0.45); border: 1px solid rgba(255,255,255,0.20); border-radius: 14px; padding: 12px; min-height: 180px; max-height: 340px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+  .msg { max-width: 85%; padding: 8px 12px; border-radius: 14px; line-height: 1.6; word-break: break-word; background: rgba(255,255,255,0.12); align-self: flex-start; }
+  .msg.own { align-self: flex-end; background: linear-gradient(135deg, #f97316, #dc2626); color: #fff; }
+  .msg .who { display: block; font-size: 12px; font-weight: 800; opacity: 0.85; margin-bottom: 2px; }
+  .msg .time { display: block; font-size: 11px; opacity: 0.65; margin-top: 2px; text-align: left; direction: ltr; }
+  .msg .text { white-space: pre-wrap; }
+  .chat-empty { color: rgba(255,255,255,0.65); text-align: center; padding: 20px 0; }
   .admin-badge { display: inline-block; background: linear-gradient(90deg, #f59e0b, #ef4444); color: #fff; font-weight: 800; font-size: 13px; padding: 4px 12px; border-radius: 999px; margin-inline-start: 8px; }
   .pending-box { background: rgba(251,191,36,0.15); border: 1px solid rgba(251,191,36,0.6); border-radius: 12px; padding: 12px; margin: 12px 0; }
   .pending-item { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
@@ -119,6 +126,8 @@
       <button id="tabJoin" onclick="showTab('join')">الدخول لغرفة موجودة</button>
     </div>
     <div id="paneCreate">
+      <label>اسمك (هيظهر جنب رسايلك وملفاتك)</label>
+      <input id="createName" placeholder="مثال: محمد">
       <label>اسم الغرفة</label>
       <input id="roomName" placeholder="مثال: غرفة المخزن">
       <label>كلمة سر الغرفة (ابعتها للفريق مع الكود)</label>
@@ -152,9 +161,10 @@
       <button id="endBtn" class="danger hidden" onclick="endSession()">إنهاء الجلسة وحذف كل حاجة</button>
     </div>
     <p class="muted" id="onlineLine"></p>
-    <label>النص المشترك (بيتحفظ تلقائيًا وبيظهر لكل اللي في الغرفة)</label>
-    <textarea id="sharedText" placeholder="اكتب نص أو الصق لينك هنا..."></textarea>
-    <p><span id="saveState" class="ok"></span> <span id="textMeta" class="muted"></span></p>
+    <p class="muted" id="onlineNames"></p>
+    <label>الشات 💬 — كل رسالة وملف بيظهر باسم اللي بعتها</label>
+    <div id="chatLog" class="chat-log"><p class="chat-empty">لسه مفيش رسايل — ابعت أول رسالة 👋</p></div>
+    <div class="row" style="margin-top:10px;"><input id="chatInput" placeholder="اكتب رسالة..." style="flex:1;"><button onclick="sendMessage()">إرسال ➤</button></div>
     <label>الملفات</label>
     <p class="muted">📁 أقصى حجم للملف الواحد: <b style="color:#fde68a;">100 ميجا</b> — أي ملف أكبر من كده هيترفض (فيديو، صورة، أي ملف).</p>
     <div id="drop" class="drop">اسحب ملفات هنا أو <button type="button" class="secondary" style="margin:0 6px;" onclick="document.getElementById('fileInput').click()">اختر من تليفونك</button><input id="fileInput" type="file" multiple class="hidden"></div>
@@ -186,6 +196,7 @@ function fmtSize(n) {
   return (n/1024/1024/1024).toFixed(2) + ' جيجا';
 }
 async function createRoom() {
+  const userName = document.getElementById('createName').value.trim() || 'المسؤول';
   const name = document.getElementById('roomName').value.trim() || 'غرفة مشاركة';
   const p1 = document.getElementById('createPass').value;
   const p2 = document.getElementById('createPass2').value;
@@ -194,7 +205,7 @@ async function createRoom() {
   if (p1 !== p2) { err.textContent = 'كلمة السر وتأكيدها مش زي بعض'; return; }
   err.textContent = '';
   try {
-    const r = await fetch('/api/rooms', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ name, password: p1 }) });
+    const r = await fetch('/api/rooms', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ name, password: p1, userName }) });
     const d = await r.json();
     if (!r.ok) { err.textContent = d.error || 'حصل خطأ'; return; }
     isAdmin = !!d.isAdmin;
@@ -249,7 +260,7 @@ function enterRoom(c, p, uid, name) {
   document.getElementById('roomCode').textContent = code;
   document.getElementById('roomTitle').textContent = 'غرفة: ' + name;
   lastText = '';
-  pollTimer = setInterval(poll, 5000);
+  pollTimer = setInterval(poll, 3000);
   poll();
 }
 async function poll() {
@@ -287,10 +298,28 @@ function renderState(d) {
       pl.appendChild(div);
     });
   } else if (pb) { pb.classList.add('hidden'); pl.innerHTML = ''; }
-  const ta = document.getElementById('sharedText');
-  if (document.activeElement !== ta && d.text !== lastText) { ta.value = d.text || ''; lastText = d.text || ''; }
-  if (d.textUpdatedAt) document.getElementById('textMeta').textContent = 'آخر تعديل: ' + new Date(d.textUpdatedAt).toLocaleTimeString('ar-EG');
   document.getElementById('onlineLine').textContent = 'المتصلين دلوقتي: ' + (d.usersOnline || 0);
+  if (d.users && d.users.length) {
+    document.getElementById('onlineNames').textContent = '👥 الموجودين: ' + d.users.map(u => u.name + (u.isAdmin ? ' 👑' : '')).join('، ');
+  }
+  const log = document.getElementById('chatLog');
+  const msgs = d.messages || [];
+  const sig = msgs.map(m => m.id).join(',');
+  if (log.dataset.sig !== sig) {
+    log.dataset.sig = sig;
+    log.innerHTML = '';
+    if (!msgs.length) { log.innerHTML = '<p class="chat-empty">لسه مفيش رسايل — ابعت أول رسالة 👋</p>'; }
+    msgs.forEach(m => {
+      const div = document.createElement('div');
+      div.className = 'msg' + (m.userId === userId ? ' own' : '');
+      const who = document.createElement('span'); who.className = 'who'; who.textContent = m.name || 'ضيف';
+      const tx = document.createElement('span'); tx.className = 'text'; tx.textContent = m.text;
+      const tm = document.createElement('span'); tm.className = 'time'; tm.textContent = new Date(m.time).toLocaleTimeString('ar-EG', {hour:'2-digit', minute:'2-digit'});
+      div.appendChild(who); div.appendChild(tx); div.appendChild(tm);
+      log.appendChild(div);
+    });
+    log.scrollTop = log.scrollHeight;
+  }
   const list = document.getElementById('fileList');
   list.innerHTML = '';
   if (!d.files || !d.files.length) { list.innerHTML = '<p class="muted">لسه مفيش ملفات في الغرفة.</p>'; return; }
@@ -298,7 +327,7 @@ function renderState(d) {
     const div = document.createElement('div');
     div.className = 'file';
     div.innerHTML = '<span class="name"></span><span class="size"></span>';
-    div.querySelector('.name').textContent = f.name;
+    div.querySelector('.name').textContent = f.name + ' — ' + (f.uploadedBy || 'ضيف');
     div.querySelector('.size').textContent = fmtSize(f.size);
     const a = document.createElement('a');
     a.href = '/api/rooms/' + encodeURIComponent(code) + '/files/' + encodeURIComponent(f.id) + '?password=' + encodeURIComponent(password);
@@ -314,17 +343,15 @@ function renderState(d) {
     list.appendChild(div);
   });
 }
-let saveTimer = null;
-document.getElementById('sharedText').addEventListener('input', () => {
-  document.getElementById('saveState').textContent = 'بيتحفظ...';
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(async () => {
-    const text = document.getElementById('sharedText').value;
-    lastText = text;
-    await fetch('/api/rooms/' + encodeURIComponent(code) + '/text', { method: 'POST', headers: {'Content-Type':'application/json','x-password': password,'x-user-id': userId}, body: JSON.stringify({ text }) });
-    document.getElementById('saveState').textContent = '✓ اتحفظ';
-  }, 800);
-});
+async function sendMessage() {
+  const inp = document.getElementById('chatInput');
+  const text = inp.value.trim();
+  if (!text) return;
+  inp.value = '';
+  await fetch('/api/rooms/' + encodeURIComponent(code) + '/messages', { method: 'POST', headers: {'Content-Type':'application/json','x-password': password,'x-user-id': userId}, body: JSON.stringify({ text }) });
+  poll();
+}
+document.getElementById('chatInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendMessage(); });
 function copyCode() { navigator.clipboard.writeText(code).then(() => alert('الكود اتنسخ: ' + code)); }
 async function uploadFiles(files) {
   if (!files.length || uploading) return;
