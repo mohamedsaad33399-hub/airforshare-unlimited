@@ -136,7 +136,7 @@ const server = http.createServer(async (req, res) => {
       const name = String(body.name || 'غرفة مشاركة').slice(0, 80);
       const userName = String(body.userName || 'المسؤول').slice(0, 40) || 'المسؤول';
       const password = String(body.password || '');
-      if (password.length < 4) return sendJson(res, 400, { error: 'كلمة السر لازم تكون 4 حروف على الأقل' });
+      if (password.length < 4) return sendJson(res, 400, { error: 'الباسورد لازم يكون 4 حروف أقل حاجة' });
       const code = newCode();
       const salt = crypto.randomBytes(16).toString('hex');
       const userId = crypto.randomUUID();
@@ -168,7 +168,7 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req).catch(() => ({}));
       const pw = String(body.password || '');
       if (!pw || hashPassword(pw, room.salt) !== room.passwordHash) {
-        return sendJson(res, 401, { error: 'كلمة السر غير صحيحة' });
+        return sendJson(res, 401, { error: 'الباسورد غلط' });
       }
       const newUserId = crypto.randomUUID();
       const requestId = crypto.randomUUID();
@@ -187,7 +187,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     // Everything below needs the room password
-    if (!authed) return sendJson(res, 401, { error: 'كلمة السر غير صحيحة' });
+    if (!authed) return sendJson(res, 401, { error: 'الباسورد غلط' });
     // And membership: pending joiners (not yet approved by the admin) get nothing
     if (!room.users.has(userId) && sub !== 'leave') {
       return sendJson(res, 401, { error: 'مستني موافقة مسؤول الغرفة' });
@@ -237,7 +237,7 @@ const server = http.createServer(async (req, res) => {
       let size = 0;
       for await (const chunk of req) {
         size += chunk.length;
-        if (size > 5 * 1024 * 1024) return sendJson(res, 413, { error: 'الريكورد أكبر من 5 ميجا — سجل ريكورد أقصر' });
+        if (size > 5 * 1024 * 1024) return sendJson(res, 413, { error: 'الريكورد أكبر من 5 ميجا — سجل واحد أقصر' });
         chunks.push(chunk);
       }
       const id = crypto.randomUUID();
@@ -297,7 +297,7 @@ const server = http.createServer(async (req, res) => {
         req.on('end', resolve);
         req.on('error', resolve);
       });
-      if (tooBig) return sendJson(res, 413, { error: `الملف أكبر من الحد المسموح (${MAX_FILE_MB} ميجا)` });
+      if (tooBig) return sendJson(res, 413, { error: `الملف أكبر من الحد المسموح بيه (${MAX_FILE_MB} ميجا)` });
       const id = crypto.randomUUID();
       const uploader = room.users.get(userId);
       room.files.set(id, { id, name: fileName.slice(0, 200), type: fileType, size, buffer: Buffer.concat(chunks), uploadedAt: Date.now(), uploadedBy: uploader ? uploader.name : 'ضيف' });
@@ -342,7 +342,7 @@ const server = http.createServer(async (req, res) => {
     }
     // End session NOW — admin only; deletes the room, its text and ALL files immediately
     if (req.method === 'POST' && sub === 'end') {
-      if (userId !== room.adminUserId) return sendJson(res, 403, { error: 'بس مسؤول الغرفة يقدر ينهي الجلسة ويمسحها' });
+      if (userId !== room.adminUserId) return sendJson(res, 403, { error: 'بس مسؤول الغرفة هو اللي يقدر يقفل الجلسة ويمسحها' });
       deleteRoom(code, 'session ended by admin');
       return sendJson(res, 200, { ok: true, deleted: true });
     }
@@ -350,7 +350,7 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 404, { error: 'not found' });
   } catch (e) {
     console.error(e);
-    if (!res.headersSent) sendJson(res, 500, { error: 'خطأ في السيرفر' });
+    if (!res.headersSent) sendJson(res, 500, { error: 'حصلت مشكلة في السيرفر' });
   }
 });
 
