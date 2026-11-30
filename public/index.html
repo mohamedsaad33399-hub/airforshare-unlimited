@@ -6,7 +6,7 @@
 <link rel="icon" type="image/svg+xml" href="/public/favicon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&display=swap" rel="stylesheet">
-<title>ابعت يا دولي — مشاركة خاصة</title>
+<title>ابعت يا دولي — غرفة خاصة</title>
 <style>
   * { box-sizing: border-box; }
   body { font-family: "Cairo", system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; margin: 0; min-height: 100vh; color: #fff; background: linear-gradient(160deg, #1c0f08 0%, #3b1d0d 35%, #7c2d12 68%, #14532d 100%); background-size: 200% 200%; animation: gradientShift 16s ease infinite; }
@@ -119,9 +119,9 @@
   <div class="shaabi-strip"></div>
   <h1><img class="title-icon" src="/public/favicon.svg" alt=""> ابعت يا دولي</h1>
   <div class="meme"><div class="meme-photo"><img src="/public/meme.png" alt="يارب صبحنا وربحنا"></div><span>يارب صبحنا وربحنا<br>وبين عبادك ما تفضحنا 🙏</span></div>
-  <p class="sub">شارك نص أو ملفات مع فريق الشغل من أي تليفون — من غير حدود لعدد الملفات. الغرفة خاصة: اللي معاه الكود وكلمة السر بس يقدر يدخل.</p>
+  <p class="sub">ابعت كلام أو ملفات لزمايلك في الشغل من أي موبايل — من غير أي حدود على عدد الملفات. الغرفة دي خاصة: اللي معاه الكود والباسورد بس هو اللي يعرف يدخل.</p>
   <p class="shaabi-tag">☕ من قلب الشارع المصري — ابعتها وخلاص، يا دولي</p>
-  <div class="themes"><span>🎨 اختار الثيم اللي يريحك:</span>
+  <div class="themes"><span>🎨 اختار اللون اللي يريحك:</span>
     <button type="button" data-theme-btn="shaabi" class="active" onclick="setTheme('shaabi')">🔥 شعبي</button>
     <button type="button" data-theme-btn="cool" onclick="setTheme('cool')">💜 كول</button>
     <button type="button" data-theme-btn="dark" onclick="setTheme('dark')">🌙 داكن</button>
@@ -130,58 +130,58 @@
     <button type="button" data-theme-btn="pink" onclick="setTheme('pink')">🌸 وردي</button>
   </div>
 
-  <div class="warn">🔒 <b>مهم:</b> أي ملف أو نص في الغرفة <b>بيتمسح نهائيًا أول ما الجلسة تخلص</b> — لما كل اللي في الغرفة يخرجوا، أو لما تدوس "إنهاء الجلسة وحذف كل حاجة". مفيش حاجة بتتخزن على السيرفر بعد الجلسة.</div>
+  <div class="warn">🔒 <b>خد بالك:</b> أي ملف أو كلام في الغرفة <b>بيتمسح خالص أول ما الجلسة تخلص</b> — لما الكل يخرج، أو لما المسؤول يدوس "قفل الجلسة وامسح كل حاجة". مفيش حاجة بتفضل على السيرفر بعد الجلسة.</div>
 
   <!-- Home -->
   <div id="home" class="card">
     <div class="tabs">
-      <button id="tabCreate" class="active" onclick="showTab('create')">إنشاء غرفة جديدة</button>
-      <button id="tabJoin" onclick="showTab('join')">الدخول لغرفة موجودة</button>
+      <button id="tabCreate" class="active" onclick="showTab('create')">اعمل غرفة جديدة</button>
+      <button id="tabJoin" onclick="showTab('join')">ادخل غرفة موجودة</button>
     </div>
     <div id="paneCreate">
-      <label>اسمك (هيظهر جنب رسايلك وملفاتك)</label>
+      <label>اسمك (هيبان جنب رسايلك وملفاتك)</label>
       <input id="createName" placeholder="مثال: محمد">
       <label>اسم الغرفة</label>
       <input id="roomName" placeholder="مثال: غرفة المخزن">
-      <label>كلمة سر الغرفة (ابعتها للفريق مع الكود)</label>
-      <input id="createPass" type="password" placeholder="4 حروف على الأقل">
-      <label>تأكيد كلمة السر</label>
+      <label>باسورد الغرفة (ابعته لزمايلك مع الكود)</label>
+      <input id="createPass" type="password" placeholder="4 حروف أقل حاجة">
+      <label>أكّد الباسورد</label>
       <input id="createPass2" type="password" placeholder="اكتبها تاني">
-      <div class="row"><button onclick="createRoom()">إنشاء الغرفة والدخول</button></div>
+      <div class="row"><button onclick="createRoom()">اعمل الغرفة وادخل</button></div>
     </div>
     <div id="paneJoin" class="hidden">
-      <label>اسمك (هيظهر لمسؤول الغرفة عشان يقبلك)</label>
+      <label>اسمك (هيبان لمسؤول الغرفة عشان يقبلك)</label>
       <input id="joinName" placeholder="مثال: محمد">
       <label>كود الغرفة (6 حروف)</label>
       <input id="joinCode" placeholder="مثال: KN8HA9" style="text-transform:uppercase; letter-spacing:4px; text-align:center;">
-      <label>كلمة سر الغرفة</label>
-      <input id="joinPass" type="password" placeholder="كلمة السر">
-      <div class="row"><button onclick="joinRoom()">دخول الغرفة</button></div>
+      <label>باسورد الغرفة</label>
+      <input id="joinPass" type="password" placeholder="الباسورد">
+      <div class="row"><button onclick="joinRoom()">ادخل الغرفة</button></div>
     </div>
     <p id="homeErr" class="err"></p>
-    <p id="waitMsg" class="ok hidden">⏳ طلبك اتبعت… مستني مسؤول الغرفة يقبلك</p>
+    <p id="waitMsg" class="ok hidden">⏳ طلبك وصل… استنى مسؤول الغرفة يوافق عليك</p>
   </div>
 
   <!-- Room -->
   <div id="room" class="card hidden">
     <h2 id="roomTitle" style="margin:0 0 4px;"></h2><span id="adminBadge" class="admin-badge hidden">👑 أنت مسؤول الغرفة</span>
-    <p class="muted">ابعت الكود وكلمة السر للفريق بس — متنشروش في مكان عام.</p>
-    <div id="pendingBox" class="pending-box hidden"><b>🔔 طلبات دخول مستنية موافقتك:</b><div id="pendingList"></div></div>
+    <p class="muted">ابعت الكود والباسورد لزمايلك بس — متنشرهومش في أي حتة عامة.</p>
+    <div id="pendingBox" class="pending-box hidden"><b>🔔 ناس مستنية تدخل، وافق أو ارفض:</b><div id="pendingList"></div></div>
     <div class="code" id="roomCode"></div>
     <div class="row">
-      <button class="secondary" onclick="copyCode()">نسخ الكود</button>
-      <button class="secondary" onclick="leaveRoom()">خروج من الغرفة</button>
-      <button id="endBtn" class="danger hidden" onclick="endSession()">إنهاء الجلسة وحذف كل حاجة</button>
+      <button class="secondary" onclick="copyCode()">انسخ الكود</button>
+      <button class="secondary" onclick="leaveRoom()">اخرج من الغرفة</button>
+      <button id="endBtn" class="danger hidden" onclick="endSession()">قفل الجلسة وامسح كل حاجة</button>
     </div>
     <p class="muted" id="onlineLine"></p>
     <p class="muted" id="onlineNames"></p>
-    <label>الشات 💬 — كل رسالة وملف بيظهر باسم اللي بعتها</label>
-    <div id="chatLog" class="chat-log"><p class="chat-empty">لسه مفيش رسايل — ابعت أول رسالة 👋</p></div>
-    <div class="row" style="margin-top:10px;"><button id="micBtn" class="mic-btn" onclick="toggleRecord()" title="سجل ريكورد">🎤</button><input id="chatInput" placeholder="اكتب رسالة..." style="flex:1;"><button onclick="sendMessage()">إرسال ➤</button></div>
-    <p id="recHint" class="muted" style="display:none;">🔴 بيسجل... <span id="recTime">0:00</span> — دوس 🎤 تاني عشان تبعت، أو <a href="#" onclick="cancelRecord(); return false;">إلغاء</a></p>
+    <label>الشات 💬 — كل رسالة وملف بيبان باسم اللي بعتها</label>
+    <div id="chatLog" class="chat-log"><p class="chat-empty">لسه مفيش رسايل خالص — ابعت أول رسالة يا دولي 👋</p></div>
+    <div class="row" style="margin-top:10px;"><button id="micBtn" class="mic-btn" onclick="toggleRecord()" title="سجل ريكورد">🎤</button><input id="chatInput" placeholder="اكتب رسالتك..." style="flex:1;"><button onclick="sendMessage()">ابعت ➤</button></div>
+    <p id="recHint" class="muted" style="display:none;">🔴 بيسجل دلوقتي... <span id="recTime">0:00</span> — دوس 🎤 تاني عشان تبعت، أو <a href="#" onclick="cancelRecord(); return false;">إلغاء</a></p>
     <label>الملفات</label>
-    <p class="muted">📁 أقصى حجم للملف الواحد: <b style="color:#fde68a;">100 ميجا</b> — أي ملف أكبر من كده هيترفض (فيديو، صورة، أي ملف).</p>
-    <div id="drop" class="drop">اسحب ملفات هنا أو <button type="button" class="secondary" style="margin:0 6px;" onclick="document.getElementById('fileInput').click()">اختر من تليفونك</button><input id="fileInput" type="file" multiple class="hidden"></div>
+    <p class="muted">📁 أخرك في الملف الواحد: <b style="color:#fde68a;">100 ميجا</b> — أي ملف أكبر من كده مش هيترفع (فيديو، صورة، أي حاجة).</p>
+    <div id="drop" class="drop">اسحب الملفات هنا أو <button type="button" class="secondary" style="margin:0 6px;" onclick="document.getElementById('fileInput').click()">اختار من موبايلك</button><input id="fileInput" type="file" multiple class="hidden"></div>
     <div id="fileList"></div>
     <p id="roomErr" class="err"></p>
   </div>
@@ -211,32 +211,32 @@ function fmtSize(n) {
 }
 async function createRoom() {
   const userName = document.getElementById('createName').value.trim() || 'المسؤول';
-  const name = document.getElementById('roomName').value.trim() || 'غرفة مشاركة';
+  const name = document.getElementById('roomName').value.trim() || 'غرفة شغل';
   const p1 = document.getElementById('createPass').value;
   const p2 = document.getElementById('createPass2').value;
   const err = document.getElementById('homeErr');
-  if (p1.length < 4) { err.textContent = 'كلمة السر لازم تكون 4 حروف على الأقل'; return; }
-  if (p1 !== p2) { err.textContent = 'كلمة السر وتأكيدها مش زي بعض'; return; }
+  if (p1.length < 4) { err.textContent = 'الباسورد لازم يكون 4 حروف أقل حاجة'; return; }
+  if (p1 !== p2) { err.textContent = 'الباسورد والتأكيد مش زي بعض'; return; }
   err.textContent = '';
   try {
     const r = await fetch('/api/rooms', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ name, password: p1, userName }) });
     const d = await r.json();
-    if (!r.ok) { err.textContent = d.error || 'حصل خطأ'; return; }
+    if (!r.ok) { err.textContent = d.error || 'حصلت مشكلة'; return; }
     isAdmin = !!d.isAdmin;
     enterRoom(d.code, p1, d.userId, name);
-  } catch (e) { err.textContent = 'مش قادر أوصل للسيرفر'; }
+  } catch (e) { err.textContent = 'مش عارف أوصل للسيرفر'; }
 }
 async function joinRoom() {
   const c = document.getElementById('joinCode').value.trim().toUpperCase();
   const p = document.getElementById('joinPass').value;
   const nm = document.getElementById('joinName').value.trim() || 'ضيف';
   const err = document.getElementById('homeErr');
-  if (!c || !p) { err.textContent = 'اكتب الكود وكلمة السر'; return; }
+  if (!c || !p) { err.textContent = 'اكتب الكود والباسورد'; return; }
   err.textContent = '';
   try {
     const r = await fetch('/api/rooms/' + encodeURIComponent(c) + '/join', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ password: p, name: nm }) });
     const d = await r.json();
-    if (!r.ok) { err.textContent = d.error || 'حصل خطأ'; return; }
+    if (!r.ok) { err.textContent = d.error || 'حصلت مشكلة'; return; }
     if (d.pending) {
       document.getElementById('waitMsg').classList.remove('hidden');
       requestTimer = setInterval(async () => {
@@ -251,7 +251,7 @@ async function joinRoom() {
           } else if (dd.status === 'rejected') {
             clearInterval(requestTimer);
             document.getElementById('waitMsg').classList.add('hidden');
-            err.textContent = 'مسؤول الغرفة رفض دخولك';
+            err.textContent = 'مسؤول الغرفة رفض يدخلك';
           }
         } catch (e) {}
       }, 3000);
@@ -259,7 +259,7 @@ async function joinRoom() {
     }
     enterRoom(c, p, d.userId, d.name);
     renderState(d);
-  } catch (e) { err.textContent = 'مش قادر أوصل للسيرفر'; }
+  } catch (e) { err.textContent = 'مش عارف أوصل للسيرفر'; }
 }
 async function decideRequest(requestId, action) {
   await fetch('/api/rooms/' + encodeURIComponent(code) + '/pending/' + encodeURIComponent(requestId) + '/' + action, { method: 'POST', headers: {'x-password': password, 'x-user-id': userId} });
@@ -282,7 +282,7 @@ async function poll() {
   try {
     const r = await fetch('/api/rooms/' + encodeURIComponent(code) + '/state?password=' + encodeURIComponent(password) + '&userId=' + encodeURIComponent(userId));
     const d = await r.json();
-    if (!r.ok) { if (r.status === 404) { alert('الغرفة اتمسحت (الجلسة خلصت)'); location.reload(); } return; }
+    if (!r.ok) { if (r.status === 404) { alert('الغرفة اتمسحت خلاص (الجلسة خلصت)'); location.reload(); } return; }
     renderState(d);
   } catch (e) {}
 }
@@ -312,7 +312,7 @@ function renderState(d) {
       pl.appendChild(div);
     });
   } else if (pb) { pb.classList.add('hidden'); pl.innerHTML = ''; }
-  document.getElementById('onlineLine').textContent = 'المتصلين دلوقتي: ' + (d.usersOnline || 0);
+  document.getElementById('onlineLine').textContent = 'اللي موجودين دلوقتي: ' + (d.usersOnline || 0);
   if (d.users && d.users.length) {
     document.getElementById('onlineNames').textContent = '👥 الموجودين: ' + d.users.map(u => u.name + (u.isAdmin ? ' 👑' : '')).join('، ');
   }
@@ -322,7 +322,7 @@ function renderState(d) {
   if (log.dataset.sig !== sig) {
     log.dataset.sig = sig;
     log.innerHTML = '';
-    if (!msgs.length) { log.innerHTML = '<p class="chat-empty">لسه مفيش رسايل — ابعت أول رسالة 👋</p>'; }
+    if (!msgs.length) { log.innerHTML = '<p class="chat-empty">لسه مفيش رسايل خالص — ابعت أول رسالة يا دولي 👋</p>'; }
     msgs.forEach(m => {
       const div = document.createElement('div');
       div.className = 'msg' + (m.userId === userId ? ' own' : '');
@@ -349,12 +349,12 @@ function renderState(d) {
         rr.appendChild(chip);
       });
       const add = document.createElement('button'); add.className = 'react-add'; add.textContent = '+';
-      add.title = 'اختار أي إيموجي';
+      add.title = 'اختار أي إيموجي يعجبك';
       add.onclick = () => {
         const ex = div.querySelector('.react-picker');
         if (ex) { ex.remove(); return; }
         const pk = document.createElement('div'); pk.className = 'react-picker';
-        const ALL_EMOJIS = '😀 😃 😄 😁 😆 😅 😂 🤣 😊 😇 🙂 🙃 😉 😌 😍 🥰 😘 😗 😙 😚 😋 😛 😝 😜 🤪 🤨 🧐 🤓 😎 🥸 🤩 🥳 😏 😒 😞 😔 😟 😕 🙁 ☹️ 😣 😖 😫 😩 🥺 😢 😭 😤 😠 😡 🤬 🤯 😳 🥵 🥶 😱 😨 😰 😥 😓 🤗 🤔 🤭 🤫 🤥 😶 😐 😑 😬 🙄 😯 😦 😧 😮 😲 🥱 😴 🤤 😪 😵 🤐 🤢 🤮 🤧 😷 🤒 🤕 🤑 🤠 😈 👿 👹 👺 🤡 💩 👻 💀 ☠️ 👽 👾 🤖 🎃 😺 😸 😹 😻 😼 😽 🙀 😿 😾 👍 👎 👌 ✌️ 🤞 🤟 🤘 🤙 👈 👉 👆 👇 ☝️ ✋ 🤚 🖐️ 🖖 👋 🤏 💪 🙏 ✍️ 👏 🙌 👐 🤲 🤝 💅 👊 ✊ 🤛 🤜 💯 💥 💫 💦 💨 🕳️ 💣 💬 👁️‍🗨️ 🗨️ 🗯️ 💭 💤 ❤️ 🧡 💛 💚 💙 💜 🖤 🤍 🤎 💔 ❣️ 💕 💞 💓 💗 💖 💘 💝 ✨ ⭐ 🌟 💫 🔥 🎉 🎊 🎈 🎁 🏆 🥇 🥈 🥉 ⚽ 🏀 🏈 ⚾ 🎾 🏐 🏉 🎱 🏓 🏸 🥅 🏒 🏑 🏏 🎿 ⛷️ 🏂 🛹 🛼 🛶 ⛵ 🚤 ✈️ 🚀 🛸 🚗 🚕 🚙 🚌 🚎 🏎️ 🚓 🚑 🚒 🚐 🛻 🚚 🚛 🚜 🏍️ 🛵 🚲 🛴 🚏 🛣️ 🛤️ 🛢️ ⛽ 🚨 🚥 🚦 🛑 🚧 ⚓ ⛴️ ⛽'.split(' ');
+        const ALL_EMOJIS = '😀 😃 😄 😁 😆 😅 😂 🤣 😊 😇 🙂 🙃 😉 😌 😍 🥰 😘 😗 😙 😚 😋 😛 😝 😜 🤪 🤨 🧐 🤓 😎 🥸 🤩 🥳 😏 😒 😞 😔 😟 😕 🙁 ☹️ 😣 😖 😫 😩 🥺 😢 😭 😤 😠 😡 🤬 🤯 😳 🥵 🥶 😱 😨 😰 😥 😓 🤗 🤔 🤭 🤫 🤥 😶 😐 😑 😬 🙄 😯 😦 😧 😮 😲 🥱 😴 🤤 😪 😵 🤐 🤢 🤮 🤧 😷 🤒 🤕 🤑 🤠 😈 👿 👹 👺 🤡 💩 👻 💀 ☠️ 👽 👾 🤖 🎃 😺 😸 😹 😻 😼 😽 🙀 😿 😾 👍 👎 👌 ✌️ 🤞 🤟 🤘 🤙 👈 👉 👆 👇 ☝️ ✋ 🤚 🖐️ 🖖 👋 🤏 💪 🙏 ✍️ 👏 🙌 👐 🤲 🤝 💅 👊 ✊ 🤛 🤜 💯 💥 💫 💦 💨 🕳️ 💣 💬 👁️‍🗨️ 🗨️ 🗯️ 💭 💤 ❤️ 🧡 💛 💚 💙 💜 🖤 🤍 🤎 💔 ❣️ 💕 💞 💓 💗 💖 💘 💝 ✨ ⭐ 🌟 🔥 🎉 🎊 🎈 🎁 🏆 🥇 🥈 🥉 ⚽ 🏀 🏈 ⚾ 🎾 🏐 🏉 🎱 🏓 🏸 🥅 🏒 🏑 🏏 🎿 ⛷️ 🏂 🛹 🛼 🛶 ⛵ 🚤 ✈️ 🚀 🛸 🚗 🚕 🚙 🚌 🚎 🏎️ 🚓 🚑 🚒 🚐 🛻 🚚 🚛 🚜 🏍️ 🛵 🚲 🛴 🚏 🛣️ 🛤️ 🛢️ ⛽ 🚨 🚥 🚦 🛑 🚧 ⚓ ⛴️' 🥹 🫠 🫡 🫢 🫣 😮‍💨 😵‍💫 🫥 🫤 🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐻‍❄️ 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🙈 🙉 🙊 🐒 🐔 🐧 🐦 🐤 🐣 🐥 🦆 🦅 🦉 🦇 🐺 🐗 🐴 🦄 🐝 🐛 🦋 🐌 🐞 🐜 🦟 🦗 🕷️ 🐢 🐍 🦎 🐙 🦑 🦐 🦀 🐡 🐠 🐟 🐬 🐳 🐋 🦈 🐊 🐅 🐆 🦓 🦍 🦧 🐘 🦛 🦏 🐪 🐫 🦒 🦘 🐃 🐂 🐄 🐎 🐖 🐏 🐑 🦙 🐐 🦌 🐕 🐩 🦮 🐈 🐈‍⬛ 🐓 🦃 🦤 🦚 🦜 🦢 🦩 🕊️ 🐇 🦝 🦨 🦡 🦫 🦦 🦥 🐁 🐀 🐿️ 🦔 🍏 🍎 🍐 🍊 🍋 🍌 🍉 🍇 🍓 🫐 🍈 🍒 🍑 🥭 🍍 🥥 🥝 🍅 🍆 🥑 🥦 🥬 🥒 🌶️ 🫑 🌽 🥕 🫒 🧄 🧅 🥔 🍠 🥐 🥯 🍞 🥖 🥨 🧀 🥚 🍳 🧈 🥞 🧇 🥓 🥩 🍗 🍖 🌭 🍔 🍟 🍕 🫓 🥪 🥙 🧆 🌮 🌯 🫔 🥗 🥘 🫕 🥫 🍝 🍜 🍲 🍛 🍣 🍱 🥟 🦪 🍤 🍙 🍚 🍘 🍥 🥠 🥮 🍢 🍡 🍧 🍨 🍦 🥧 🧁 🍰 🎂 🍮 🍭 🍬 🍫 🍿 🍩 🍪 🌰 🥜 🍯 🥛 🍼 ☕ 🫖 🍵 🧃 🥤 🧋 🍶 🍺 🍻 🥂 🍷 🥃 🍸 🍹 🧉 🍾 🌵 🎄 🌲 🌳 🌴 🪵 🌱 🌿 ☘️ 🍀 🎍 🪴 🎋 🍃 🍂 🍁 🍄 🐚 🪨 🌾 💐 🌷 🌹 🥀 🌺 🌸 🌼 🌻 🌞 🌝 🌛 🌜 🌚 🌕 🌖 🌗 🌘 🌑 🌒 🌓 🌔 🌙 🌎 🌍 🌏 🪐 ☄️ 🌪️ 🌈 ☀️ 🌤️ ⛅ 🌥️ ☁️ 🌦️ 🌧️ ⛈️ 🌩️ 🌨️ ❄️ ☃️ ⛄ 🌬️ 💨 💧 💦 ☔ 🌊 ⌚ 📱 📲 💻 ⌨️ 🖥️ 🖨️ 🖱️ 🖲️ 🕹️ 💽 💾 💿 📀 📼 📷 📸 📹 🎥 📽️ 🎞️ 📞 ☎️ 📟 📠 📺 📻 🎙️ 🎚️ 🎛️ 🧭 ⏱️ ⏲️ ⏰ 🕰️ ⌛ ⏳ 📡 🔋 🪫 🔌 💡 🔦 🕯️ 🪔 🧯 🛢️ 💸 💵 💴 💶 💷 🪙 💰 💳 💎 ⚖️ 🪜 🧰 🔧 🔨 ⚒️ 🛠️ ⛏️ 🪓 🔩 ⚙️ 🪤 🧱 ⛓️ 🧲 🔫 💣 🧨 🪃 🏹 🛡️ 🪚 🔪 🗡️ ⚔️ 🔮 📿 🧿 💈 ⚗️ 🔭 🔬 🕳️ 💊 💉 🩸 🧬 🦠 🧫 🧪 🌡️ 🧹 🪠 🧺 🧻 🚽 🚰 🚿 🛁 🛀 🧼 🪥 🪒 🧽 🪣 🧴 🛎️ 🔑 🗝️ 🚪 🪑 🛋️ 🛏️ 🧸 🪆 🖼️ 🪞 🪟 🛍️ 🛒 🎁 🎈 🎏 🎀 🪄 🪅 🎊 🎎 🏮 🎐 🧧 ✉️ 📩 📨 📧 💌 📥 📤 📦 🏷️ 🪧 📪 📫 📬 📭 📮 📯 📜 📃 📄 📑 🧾 📊 📈 📉 📋 📌 📍 📎 🖇️ 📏 📐 ✂️ 🗃️ 🗄️ 🗑️ 🔒 🔓 🔏 🔐 🎮 🎲 🧩 🎯 🎳 🎰 🎨 🖼️ 🎭 🎪 🎤 🎧 🎼 🎹 🥁 🎷 🎺 🎸 🎻 🪕 🎬 🎪 🎟️ 🎫 🎖️ 🏅 🎖️ 🥇 ❌ ✅ ➕ ➖ ✖️ ➗ 💲 💱 ©️ ®️ ™️ 🔴 🟠 🟡 🟢 🔵 🟣 ⚫ ⚪ 🟤 🔺 🔻 🔸 🔹 🔶 🔷 🔳 🔲 ▪️ ▫️ ◾ ◽ ◼️ ◻️ ⬛ ⬜ 🟥 🟧 🟨 🟩 🟦 🟪 🟫 ⬜ 🆗 🆕 🆓 🆙 🆒 🆔 🅰️ 🅱️ 🅾️ 🅿️ 🆘 ❗ ❓ ‼️ ⁉️ 💯 🔞 🚫 ⛔ 🚭 🚯 🚱 🚳 🚷 📵 🔞 ☢️ ☣️ 🕐 🕑 🕒 🕓 🕔 🕕 🕖 🕗 🕘 🕙 🕚 🕛 🕜 🕝 🕞 🕟 🕠 🕡 🕢 🕣 🕤 🕥 🕦 🕧.split(' ');
         ALL_EMOJIS.forEach(em => {
           const s = document.createElement('span'); s.textContent = em;
           s.onclick = () => { reactMessage(m.id, em); pk.remove(); };
@@ -370,7 +370,7 @@ function renderState(d) {
   }
   const list = document.getElementById('fileList');
   list.innerHTML = '';
-  if (!d.files || !d.files.length) { list.innerHTML = '<p class="muted">لسه مفيش ملفات في الغرفة.</p>'; return; }
+  if (!d.files || !d.files.length) { list.innerHTML = '<p class="muted">لسه مفيش ملفات في الغرفة خالص.</p>'; return; }
   d.files.forEach(f => {
     const div = document.createElement('div');
     div.className = 'file';
@@ -379,10 +379,10 @@ function renderState(d) {
     div.querySelector('.size').textContent = fmtSize(f.size);
     const a = document.createElement('a');
     a.href = '/api/rooms/' + encodeURIComponent(code) + '/files/' + encodeURIComponent(f.id) + '?password=' + encodeURIComponent(password);
-    a.textContent = 'تنزيل';
+    a.textContent = 'نزّل';
     a.style.cssText = 'background:#2563eb;color:#fff;border-radius:10px;padding:8px 12px;';
     const del = document.createElement('button');
-    del.textContent = 'حذف'; del.className = 'danger';
+    del.textContent = 'امسح'; del.className = 'danger';
     del.onclick = async () => {
       await fetch('/api/rooms/' + encodeURIComponent(code) + '/files/' + encodeURIComponent(f.id), { method: 'DELETE', headers: {'x-password': password} });
       poll();
@@ -434,7 +434,7 @@ async function toggleRecord() {
       const s = Math.floor((Date.now() - recStart) / 1000);
       document.getElementById('recTime').textContent = Math.floor(s/60) + ':' + String(s%60).padStart(2,'0');
     }, 500);
-  } catch (e) { alert('مش قادر أوصل للميكروفون — اسمح للمتصفح بالميكروفون وجرب تاني'); }
+  } catch (e) { alert('مش عارف أوصل للميكروفون — اسمح للمتصفح بالميكروفون وجرب تاني'); }
 }
 function cancelRecord() {
   if (mediaRecorder && mediaRecorder.state === 'recording') { mediaRecorder.onstop = () => {}; mediaRecorder.stop(); mediaRecorder.stream.getTracks().forEach(t => t.stop()); }
@@ -450,8 +450,8 @@ async function uploadFiles(files) {
     try {
       const r = await fetch('/api/rooms/' + encodeURIComponent(code) + '/files', { method: 'POST', headers: {'x-password': password, 'x-user-id': userId, 'x-file-name': encodeURIComponent(f.name), 'x-file-type': f.type || 'application/octet-stream'}, body: f });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) alert(d.error || 'فشل رفع ' + f.name);
-    } catch (e) { alert('فشل رفع ' + f.name); }
+      if (!r.ok) alert(d.error || 'معرفتش أرفع ' + f.name);
+    } catch (e) { alert('معرفتش أرفع ' + f.name); }
   }
   uploading = false;
   document.getElementById('fileInput').value = '';
@@ -467,9 +467,9 @@ async function leaveRoom() {
   clearInterval(pollTimer); location.reload();
 }
 async function endSession() {
-  if (!confirm('متأكد؟ الجلسة هتخلص والغرفة والنص وكل الملفات هيتمسحوا نهائيًا من السيرفر، ومحدش هيقدر يرجعهم.')) return;
+  if (!confirm('متأكد يا دولي؟ الجلسة هتتقفل والغرفة والكلام وكل الملفات هتتمسح خالص من السيرفر، ومحدش هيعرف يرجعهم.')) return;
   await fetch('/api/rooms/' + encodeURIComponent(code) + '/end', { method: 'POST', headers: {'x-password': password} });
-  clearInterval(pollTimer); alert('الجلسة خلصت وكل حاجة اتمسحت.'); location.reload();
+  clearInterval(pollTimer); alert('الجلسة خلصت وكل حاجة اتمسحت خلاص.'); location.reload();
 }
 window.addEventListener('beforeunload', () => {
   if (code && userId) navigator.sendBeacon('/api/rooms/' + encodeURIComponent(code) + '/leave', JSON.stringify({ userId }));
