@@ -77,6 +77,25 @@ function touch(room, userId) {
   room.lastActivity = Date.now();
   if (userId && room.users.has(userId)) { const prev = room.users.get(userId); room.users.set(userId, { lastSeen: Date.now(), name: prev.name || 'ضيف' }); }
 }
+// Serve a buffer with HTTP Range support so browsers can seek/replay audio & video
+function serveBuffer(req, res, buffer, type, extraHeaders) {
+  const total = buffer.length;
+  const range = req.headers.range;
+  const base = { 'Content-Type': type, 'Accept-Ranges': 'bytes', ...(extraHeaders || {}) };
+  if (range) {
+    const m = /bytes=(\d*)-(\d*)/.exec(range);
+    if (m) {
+      const start = m[1] ? parseInt(m[1], 10) : 0;
+      const end = m[2] ? Math.min(parseInt(m[2], 10), total - 1) : total - 1;
+      if (start < total && start <= end) {
+        res.writeHead(206, { ...base, 'Content-Range': `bytes ${start}-${end}/${total}`, 'Content-Length': end - start + 1 });
+        return res.end(buffer.subarray(start, end + 1));
+      }
+    }
+  }
+  res.writeHead(200, { ...base, 'Content-Length': total });
+  return res.end(buffer);
+}
 function deleteRoom(code, reason) {
   const room = rooms.get(code);
   if (!room) return;
@@ -269,9 +288,7 @@ const server = http.createServer(async (req, res) => {
       const id = sub.split('/')[1];
       const v = room.voices.get(id);
       if (!v) return sendJson(res, 404, { error: 'الريكورد مش موجود' });
-      res.writeHead(200, { 'Content-Type': v.type, 'Content-Length': v.buffer.length });
-      res.end(v.buffer);
-      return;
+      return serveBuffer(req, res, v.buffer, v.type);
     }
     // Legacy shared text (kept for old clients; new UI uses /messages)
     if (req.method === 'POST' && sub === 'text') {
@@ -311,12 +328,9 @@ const server = http.createServer(async (req, res) => {
       const file = room.files.get(id);
       if (!file) return sendJson(res, 404, { error: 'الملف مش موجود' });
       touch(room, userId);
-      res.writeHead(200, {
-        'Content-Type': file.type || 'application/octet-stream',
-        'Content-Length': file.size,
+      return serveBuffer(req, res, file.buffer, file.type || 'application/octet-stream', {
         'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`,
       });
-      return res.end(file.buffer);
     }
     // Delete a file
     if (req.method === 'DELETE' && sub.startsWith('files/')) {
