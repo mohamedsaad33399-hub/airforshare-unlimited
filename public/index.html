@@ -15,12 +15,14 @@
   .wrap { position: relative; max-width: 760px; margin: 0 auto; padding: 24px 16px 60px; }
   .shaabi-strip { height: 12px; border-radius: 999px; background: repeating-linear-gradient(90deg, #eab308 0 26px, #dc2626 26px 52px, #16a34a 52px 78px, #0ea5e9 78px 104px); box-shadow: 0 4px 14px rgba(0,0,0,0.35); margin-bottom: 14px; }
   h1 { font-size: 38px; font-weight: 900; margin: 6px 0 4px; background: linear-gradient(90deg, #fde047, #fb923c 55%, #ef4444); -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: 0 4px 24px rgba(251,146,60,0.35); }
+  .title-icon { width: 38px; height: 38px; vertical-align: -8px; margin-inline-end: 8px; filter: drop-shadow(0 4px 8px rgba(0,0,0,0.35)); }
   h2 { font-size: 22px; margin: 0 0 4px; }
   .sub { color: rgba(255,255,255,0.88); margin: 0 0 8px; line-height: 1.7; }
   .shaabi-tag { display: inline-block; color: #1c0f08; background: linear-gradient(90deg, #fde68a, #fbbf24); font-weight: 800; font-size: 15px; margin: 0 0 18px; padding: 6px 14px; border-radius: 999px; line-height: 1.6; box-shadow: 0 4px 14px rgba(0,0,0,0.3); }
-  .meme { display: flex; align-items: center; gap: 6px; background: #facc15; color: #000; font-weight: 900; font-size: 23px; text-align: center; border-radius: 20px; padding: 6px 18px 6px 6px; margin: 12px 0 14px; transform: rotate(-1deg); box-shadow: 0 8px 24px rgba(0,0,0,0.35); line-height: 1.55; border: 3px solid #111827; overflow: hidden; }
-  .meme img { width: 168px; height: 148px; object-fit: contain; object-position: bottom; flex-shrink: 0; background: transparent; border: none; outline: none; filter: drop-shadow(0 8px 10px rgba(0,0,0,0.35)); transform: rotate(2deg) translateY(6px); }
-  .meme span { flex: 1; padding: 8px 0; }
+  .meme { display: flex; align-items: stretch; gap: 18px; background: #facc15; color: #000; font-weight: 900; font-size: 26px; text-align: center; border-radius: 22px; padding: 14px 18px; margin: 12px 0 14px; transform: rotate(-1deg); box-shadow: 0 10px 28px rgba(0,0,0,0.4); line-height: 1.5; border: 3px solid #111827; }
+  .meme .meme-photo { flex-shrink: 0; background: #fff; border: 3px solid #111827; border-radius: 18px; padding: 6px 6px 0; box-shadow: 0 6px 16px rgba(0,0,0,0.3); transform: rotate(2deg); display: flex; align-items: flex-end; overflow: hidden; }
+  .meme .meme-photo img { width: 185px; height: 175px; object-fit: contain; object-position: bottom; display: block; }
+  .meme span { flex: 1; display: flex; align-items: center; justify-content: center; padding: 8px 0; }
   .card { background: rgba(28,15,8,0.55); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border: 1px solid rgba(251,191,36,0.35); border-radius: 20px; padding: 20px; margin-bottom: 16px; box-shadow: 0 8px 32px rgba(0,0,0,0.35); }
   label { display: block; font-size: 14px; color: rgba(255,255,255,0.92); margin: 12px 0 6px; }
   input, textarea { width: 100%; background: rgba(15,23,42,0.55); border: 1px solid rgba(251,191,36,0.35); color: #fff; border-radius: 12px; padding: 12px; font-size: 16px; font-family: inherit; }
@@ -83,14 +85,14 @@
   body[data-theme="pink"] button { background: linear-gradient(135deg, #ec4899, #8b5cf6); box-shadow: 0 4px 16px rgba(236,72,153,0.5); }
   body[data-theme="pink"] .tabs button.active { background: linear-gradient(135deg, #ec4899, #8b5cf6); }
   body[data-theme="pink"] .card { border-color: rgba(249,168,212,0.35); }
-  @media (max-width: 520px) { h1 { font-size: 30px; } .meme { font-size: 19px; padding: 6px 12px 6px 6px; } .meme img { width: 128px; height: 112px; } .code { font-size: 26px; letter-spacing: 4px; } .card { padding: 16px; } }
+  @media (max-width: 520px) { h1 { font-size: 30px; } .meme { font-size: 20px; gap: 12px; padding: 10px 12px; } .meme .meme-photo img { width: 128px; height: 120px; } .code { font-size: 26px; letter-spacing: 4px; } .card { padding: 16px; } }
 </style>
 </head>
 <body data-theme="shaabi">
 <div class="wrap">
   <div class="shaabi-strip"></div>
-  <h1>📤 ابعت يا دولي</h1>
-  <div class="meme"><img src="/public/meme.png" alt="يارب صبحنا وربحنا"><span>يارب صبحنا وربحنا وبين عبادك ما تفضحنا 🙏</span></div>
+  <h1><img class="title-icon" src="/public/favicon.svg" alt=""> ابعت يا دولي</h1>
+  <div class="meme"><div class="meme-photo"><img src="/public/meme.png" alt="يارب صبحنا وربحنا"></div><span>يارب صبحنا وربحنا<br>وبين عبادك ما تفضحنا 🙏</span></div>
   <p class="sub">شارك نص أو ملفات مع فريق الشغل من أي تليفون — من غير حدود لعدد الملفات. الغرفة خاصة: اللي معاه الكود وكلمة السر بس يقدر يدخل.</p>
   <p class="shaabi-tag">☕ من قلب الشارع المصري — ابعتها وخلاص، يا دولي</p>
   <div class="themes"><span>🎨 اختار الثيم اللي يريحك:</span>
