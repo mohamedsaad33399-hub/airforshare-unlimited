@@ -59,6 +59,17 @@
   .msg .time { display: block; font-size: 11px; opacity: 0.65; margin-top: 2px; text-align: left; direction: ltr; }
   .msg .text { white-space: pre-wrap; }
   .chat-empty { color: rgba(255,255,255,0.65); text-align: center; padding: 20px 0; }
+  .mic-btn { flex: 0 0 auto; }
+  .mic-btn.recording { background: linear-gradient(135deg, #dc2626, #991b1b) !important; animation: pulse 1s infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.55; } }
+  .reactions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+  .react-chip { background: rgba(255,255,255,0.15); border-radius: 999px; padding: 1px 8px; font-size: 13px; cursor: pointer; border: 1px solid transparent; }
+  .react-chip.mine { border-color: #fde68a; background: rgba(253,230,138,0.25); }
+  .react-add { background: transparent; border: none; font-size: 15px; cursor: pointer; padding: 2px 4px; opacity: 0.7; }
+  .react-picker { display: flex; gap: 4px; margin-top: 5px; background: rgba(0,0,0,0.35); border-radius: 999px; padding: 4px 8px; width: fit-content; }
+  .react-picker span { font-size: 20px; cursor: pointer; }
+  .msg audio { max-width: 100%; margin-top: 4px; height: 36px; }
+  .voice-label { font-size: 12px; opacity: 0.85; }
   .admin-badge { display: inline-block; background: linear-gradient(90deg, #f59e0b, #ef4444); color: #fff; font-weight: 800; font-size: 13px; padding: 4px 12px; border-radius: 999px; margin-inline-start: 8px; }
   .pending-box { background: rgba(251,191,36,0.15); border: 1px solid rgba(251,191,36,0.6); border-radius: 12px; padding: 12px; margin: 12px 0; }
   .pending-item { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
@@ -164,7 +175,8 @@
     <p class="muted" id="onlineNames"></p>
     <label>الشات 💬 — كل رسالة وملف بيظهر باسم اللي بعتها</label>
     <div id="chatLog" class="chat-log"><p class="chat-empty">لسه مفيش رسايل — ابعت أول رسالة 👋</p></div>
-    <div class="row" style="margin-top:10px;"><input id="chatInput" placeholder="اكتب رسالة..." style="flex:1;"><button onclick="sendMessage()">إرسال ➤</button></div>
+    <div class="row" style="margin-top:10px;"><button id="micBtn" class="mic-btn" onclick="toggleRecord()" title="سجل ريكورد">🎤</button><input id="chatInput" placeholder="اكتب رسالة..." style="flex:1;"><button onclick="sendMessage()">إرسال ➤</button></div>
+    <p id="recHint" class="muted" style="display:none;">🔴 بيسجل... <span id="recTime">0:00</span> — دوس 🎤 تاني عشان تبعت، أو <a href="#" onclick="cancelRecord(); return false;">إلغاء</a></p>
     <label>الملفات</label>
     <p class="muted">📁 أقصى حجم للملف الواحد: <b style="color:#fde68a;">100 ميجا</b> — أي ملف أكبر من كده هيترفض (فيديو، صورة، أي ملف).</p>
     <div id="drop" class="drop">اسحب ملفات هنا أو <button type="button" class="secondary" style="margin:0 6px;" onclick="document.getElementById('fileInput').click()">اختر من تليفونك</button><input id="fileInput" type="file" multiple class="hidden"></div>
@@ -313,9 +325,41 @@ function renderState(d) {
       const div = document.createElement('div');
       div.className = 'msg' + (m.userId === userId ? ' own' : '');
       const who = document.createElement('span'); who.className = 'who'; who.textContent = m.name || 'ضيف';
-      const tx = document.createElement('span'); tx.className = 'text'; tx.textContent = m.text;
+      div.appendChild(who);
+      if (m.type === 'voice' && m.voiceId) {
+        const vl = document.createElement('span'); vl.className = 'voice-label'; vl.textContent = '🎙️ ريكورد صوتي' + (m.duration ? ' (' + Math.floor(m.duration/60) + ':' + String(m.duration%60).padStart(2,'0') + ')' : '');
+        const au = document.createElement('audio'); au.controls = true; au.preload = 'none';
+        au.src = '/api/rooms/' + encodeURIComponent(code) + '/voice/' + encodeURIComponent(m.voiceId) + '?password=' + encodeURIComponent(password) + '&userId=' + encodeURIComponent(userId);
+        div.appendChild(vl); div.appendChild(au);
+      } else {
+        const tx = document.createElement('span'); tx.className = 'text'; tx.textContent = m.text;
+        div.appendChild(tx);
+      }
       const tm = document.createElement('span'); tm.className = 'time'; tm.textContent = new Date(m.time).toLocaleTimeString('ar-EG', {hour:'2-digit', minute:'2-digit'});
-      div.appendChild(who); div.appendChild(tx); div.appendChild(tm);
+      div.appendChild(tm);
+      // reactions
+      const rr = document.createElement('div'); rr.className = 'reactions';
+      const reacts = m.reactions || {};
+      Object.keys(reacts).forEach(em => {
+        const chip = document.createElement('span'); chip.className = 'react-chip' + (reacts[em].includes(userId) ? ' mine' : '');
+        chip.textContent = em + ' ' + reacts[em].length;
+        chip.onclick = () => reactMessage(m.id, em);
+        rr.appendChild(chip);
+      });
+      const add = document.createElement('button'); add.className = 'react-add'; add.textContent = '😊';
+      add.onclick = () => {
+        const ex = div.querySelector('.react-picker');
+        if (ex) { ex.remove(); return; }
+        const pk = document.createElement('div'); pk.className = 'react-picker';
+        ['👍','❤️','😂','😮','😢','🔥','👏'].forEach(em => {
+          const s = document.createElement('span'); s.textContent = em;
+          s.onclick = () => { reactMessage(m.id, em); pk.remove(); };
+          pk.appendChild(s);
+        });
+        div.appendChild(pk);
+      };
+      rr.appendChild(add);
+      div.appendChild(rr);
       log.appendChild(div);
     });
     log.scrollTop = log.scrollHeight;
@@ -352,6 +396,48 @@ async function sendMessage() {
   poll();
 }
 document.getElementById('chatInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendMessage(); });
+
+async function reactMessage(msgId, emoji) {
+  await fetch('/api/rooms/' + encodeURIComponent(code) + '/messages/' + encodeURIComponent(msgId) + '/react', { method: 'POST', headers: {'Content-Type':'application/json','x-password': password,'x-user-id': userId}, body: JSON.stringify({ emoji }) });
+  poll();
+}
+
+let mediaRecorder = null, recChunks = [], recStart = 0, recTimer = null;
+async function toggleRecord() {
+  const btn = document.getElementById('micBtn');
+  if (mediaRecorder && mediaRecorder.state === 'recording') { mediaRecorder.stop(); return; }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    recChunks = [];
+    mediaRecorder = new MediaRecorder(stream);
+    mediaRecorder.ondataavailable = (e) => { if (e.data.size) recChunks.push(e.data); };
+    mediaRecorder.onstop = async () => {
+      stream.getTracks().forEach(t => t.stop());
+      clearInterval(recTimer);
+      document.getElementById('recHint').style.display = 'none';
+      btn.classList.remove('recording'); btn.textContent = '🎤';
+      const dur = Math.round((Date.now() - recStart) / 1000);
+      if (!recChunks.length) return;
+      const blob = new Blob(recChunks, { type: mediaRecorder.mimeType || 'audio/webm' });
+      await fetch('/api/rooms/' + encodeURIComponent(code) + '/voice', { method: 'POST', headers: {'x-file-type': blob.type, 'x-duration': String(dur), 'x-password': password, 'x-user-id': userId}, body: blob });
+      poll();
+    };
+    mediaRecorder.start();
+    recStart = Date.now();
+    btn.classList.add('recording'); btn.textContent = '⏹';
+    document.getElementById('recHint').style.display = 'block';
+    recTimer = setInterval(() => {
+      const s = Math.floor((Date.now() - recStart) / 1000);
+      document.getElementById('recTime').textContent = Math.floor(s/60) + ':' + String(s%60).padStart(2,'0');
+    }, 500);
+  } catch (e) { alert('مش قادر أوصل للميكروفون — اسمح للمتصفح بالميكروفون وجرب تاني'); }
+}
+function cancelRecord() {
+  if (mediaRecorder && mediaRecorder.state === 'recording') { mediaRecorder.onstop = () => {}; mediaRecorder.stop(); mediaRecorder.stream.getTracks().forEach(t => t.stop()); }
+  clearInterval(recTimer);
+  document.getElementById('recHint').style.display = 'none';
+  const btn = document.getElementById('micBtn'); btn.classList.remove('recording'); btn.textContent = '🎤';
+}
 function copyCode() { navigator.clipboard.writeText(code).then(() => alert('الكود اتنسخ: ' + code)); }
 async function uploadFiles(files) {
   if (!files.length || uploading) return;
