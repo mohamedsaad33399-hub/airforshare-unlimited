@@ -52,7 +52,7 @@
   .tabs button { flex: 1; margin-top: 0; background: transparent; border: 1px solid transparent; border-radius: 999px; box-shadow: none; }
   .tabs button.active { background: linear-gradient(135deg, #f97316, #dc2626); box-shadow: 0 4px 14px rgba(249,115,22,0.45); }
   .shaabi-foot { text-align: center; color: #fde68a; font-weight: 700; font-size: 14px; margin-top: 8px; line-height: 1.7; }
-  .chat-log { background: rgba(15,23,42,0.45); border: 1px solid rgba(255,255,255,0.20); border-radius: 14px; padding: 12px; min-height: 180px; max-height: 340px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+  .chat-log { background: rgba(15,23,42,0.45); border: 1px solid rgba(255,255,255,0.20); border-radius: 14px; padding: 14px; min-height: 420px; max-height: 640px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
   .msg { max-width: 85%; padding: 8px 12px; border-radius: 14px; line-height: 1.6; word-break: break-word; background: rgba(255,255,255,0.12); align-self: flex-start; }
   .msg.own { align-self: flex-end; background: linear-gradient(135deg, #f97316, #dc2626); color: #fff; }
   .msg .who { display: block; font-size: 12px; font-weight: 800; opacity: 0.85; margin-bottom: 2px; }
@@ -318,7 +318,7 @@ function renderState(d) {
   }
   const log = document.getElementById('chatLog');
   const msgs = d.messages || [];
-  const sig = msgs.map(m => m.id).join(',');
+  const sig = msgs.map(m => m.id + '|' + (m.text || '') + '|' + JSON.stringify(m.reactions || {})).join('~');
   if (log.dataset.sig !== sig) {
     log.dataset.sig = sig;
     log.innerHTML = '';
