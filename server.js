@@ -57,22 +57,25 @@ function getRoom(code) {
 }
 function roomPublic(room, userId) {
   const isAdmin = !!userId && userId === room.adminUserId;
+  const online = [...room.users.entries()].filter(([, u]) => Date.now() - u.lastSeen < 60000);
   return {
     code: room.code,
     name: room.name,
     text: room.text,
     textUpdatedAt: room.textUpdatedAt,
-    usersOnline: [...room.users.values()].filter(u => Date.now() - u.lastSeen < 60000).length,
+    usersOnline: online.length,
+    users: online.map(([uid, u]) => ({ name: u.name || 'ضيف', isAdmin: uid === room.adminUserId })),
+    messages: room.messages || [],
     isAdmin,
     pending: isAdmin ? [...room.pending.values()].filter(p => p.status === 'pending').map(p => ({ requestId: p.requestId, name: p.name, createdAt: p.createdAt })) : [],
     files: [...room.files.values()].map(f => ({
-      id: f.id, name: f.name, type: f.type, size: f.size, uploadedAt: f.uploadedAt,
+      id: f.id, name: f.name, type: f.type, size: f.size, uploadedAt: f.uploadedAt, uploadedBy: f.uploadedBy || 'ضيف',
     })),
   };
 }
 function touch(room, userId) {
   room.lastActivity = Date.now();
-  if (userId && room.users.has(userId)) room.users.set(userId, { lastSeen: Date.now() });
+  if (userId && room.users.has(userId)) { const prev = room.users.get(userId); room.users.set(userId, { lastSeen: Date.now(), name: prev.name || 'ضيف' }); }
 }
 function deleteRoom(code, reason) {
   const room = rooms.get(code);
@@ -80,6 +83,7 @@ function deleteRoom(code, reason) {
   // Wipe file buffers explicitly so nothing lingers in memory
   for (const f of room.files.values()) f.buffer = null;
   room.files.clear();
+  if (room.messages) room.messages.length = 0;
   room.text = '';
   rooms.delete(code);
   console.log(`[room deleted] ${code} — ${reason}`);
@@ -129,6 +133,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && pathname === '/api/rooms') {
       const body = await readJson(req);
       const name = String(body.name || 'غرفة مشاركة').slice(0, 80);
+      const userName = String(body.userName || 'المسؤول').slice(0, 40) || 'المسؤول';
       const password = String(body.password || '');
       if (password.length < 4) return sendJson(res, 400, { error: 'كلمة السر لازم تكون 4 حروف على الأقل' });
       const code = newCode();
@@ -136,8 +141,8 @@ const server = http.createServer(async (req, res) => {
       const userId = crypto.randomUUID();
       rooms.set(code, {
         code, name, salt, passwordHash: hashPassword(password, salt),
-        text: '', textUpdatedAt: null, files: new Map(),
-        users: new Map([[userId, { lastSeen: Date.now() }]]),
+        text: '', textUpdatedAt: null, files: new Map(), messages: [],
+        users: new Map([[userId, { lastSeen: Date.now(), name: userName }]]),
         adminUserId: userId, pending: new Map(),
         createdAt: Date.now(), lastActivity: Date.now(),
       });
@@ -202,7 +207,7 @@ const server = http.createServer(async (req, res) => {
       if (!p) return sendJson(res, 404, { error: 'الطلب مش موجود' });
       if (action === 'approve') {
         p.status = 'approved';
-        room.users.set(p.userId, { lastSeen: Date.now() });
+        room.users.set(p.userId, { lastSeen: Date.now(), name: p.name || 'ضيف' });
         room.lastActivity = Date.now();
         return sendJson(res, 200, { ok: true, approved: true });
       }
@@ -212,7 +217,18 @@ const server = http.createServer(async (req, res) => {
       }
       return sendJson(res, 404, { error: 'not found' });
     }
-    // Update shared text
+    // Send a chat message (shows sender name + time)
+    if (req.method === 'POST' && sub === 'messages') {
+      const body = await readJson(req, 64 * 1024);
+      const text = String(body.text || '').trim().slice(0, 2000);
+      if (!text) return sendJson(res, 400, { error: 'اكتب رسالة الأول' });
+      const sender = room.users.get(userId);
+      room.messages.push({ id: crypto.randomUUID(), userId, name: sender ? sender.name : 'ضيف', text, time: Date.now() });
+      if (room.messages.length > 200) room.messages.splice(0, room.messages.length - 200);
+      touch(room, userId);
+      return sendJson(res, 200, { ok: true });
+    }
+    // Legacy shared text (kept for old clients; new UI uses /messages)
     if (req.method === 'POST' && sub === 'text') {
       const body = await readJson(req, 5 * 1024 * 1024);
       room.text = String(body.text || '');
@@ -238,7 +254,8 @@ const server = http.createServer(async (req, res) => {
       });
       if (tooBig) return sendJson(res, 413, { error: `الملف أكبر من الحد المسموح (${MAX_FILE_MB} ميجا)` });
       const id = crypto.randomUUID();
-      room.files.set(id, { id, name: fileName.slice(0, 200), type: fileType, size, buffer: Buffer.concat(chunks), uploadedAt: Date.now() });
+      const uploader = room.users.get(userId);
+      room.files.set(id, { id, name: fileName.slice(0, 200), type: fileType, size, buffer: Buffer.concat(chunks), uploadedAt: Date.now(), uploadedBy: uploader ? uploader.name : 'ضيف' });
       touch(room, userId);
       console.log(`[upload] ${code} — ${fileName} (${size} bytes)`);
       return sendJson(res, 201, { ok: true, id, size });
