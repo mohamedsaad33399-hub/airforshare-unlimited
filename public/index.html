@@ -345,7 +345,7 @@ drop.addEventListener('dragleave', () => drop.classList.remove('over'));
 drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); uploadFiles(e.dataTransfer.files); });
 document.getElementById('fileInput').addEventListener('change', e => uploadFiles(e.target.files));
 async function leaveRoom() {
-  try { await fetch('/api/rooms/' + encodeURIComponent(code) + '/leave', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ userId }) }); } catch (e) {}
+  try { await fetch('/api/rooms/' + encodeURIComponent(code) + '/leave', { method: 'POST', headers: {'Content-Type':'application/json', 'x-password': password}, body: JSON.stringify({ userId }) }); } catch (e) {}
   clearInterval(pollTimer); location.reload();
 }
 async function endSession() {
