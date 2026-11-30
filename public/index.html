@@ -52,6 +52,12 @@
   .tabs button { flex: 1; margin-top: 0; background: transparent; border: 1px solid transparent; border-radius: 999px; box-shadow: none; }
   .tabs button.active { background: linear-gradient(135deg, #f97316, #dc2626); box-shadow: 0 4px 14px rgba(249,115,22,0.45); }
   .shaabi-foot { text-align: center; color: #fde68a; font-weight: 700; font-size: 14px; margin-top: 8px; line-height: 1.7; }
+  .admin-badge { display: inline-block; background: linear-gradient(90deg, #f59e0b, #ef4444); color: #fff; font-weight: 800; font-size: 13px; padding: 4px 12px; border-radius: 999px; margin-inline-start: 8px; }
+  .pending-box { background: rgba(251,191,36,0.15); border: 1px solid rgba(251,191,36,0.6); border-radius: 12px; padding: 12px; margin: 12px 0; }
+  .pending-item { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+  .pending-item .name { flex: 1; font-weight: 700; }
+  .pending-item button { margin: 0; padding: 8px 12px; font-size: 14px; }
+  .pending-item button.ok-btn { background: linear-gradient(135deg, #059669, #16a34a); }
 
   .themes { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 14px; }
   .themes span { font-size: 14px; font-weight: 700; color: #fde68a; }
@@ -122,6 +128,8 @@
       <div class="row"><button onclick="createRoom()">إنشاء الغرفة والدخول</button></div>
     </div>
     <div id="paneJoin" class="hidden">
+      <label>اسمك (هيظهر لمسؤول الغرفة عشان يقبلك)</label>
+      <input id="joinName" placeholder="مثال: محمد">
       <label>كود الغرفة (6 حروف)</label>
       <input id="joinCode" placeholder="مثال: KN8HA9" style="text-transform:uppercase; letter-spacing:4px; text-align:center;">
       <label>كلمة سر الغرفة</label>
@@ -129,17 +137,19 @@
       <div class="row"><button onclick="joinRoom()">دخول الغرفة</button></div>
     </div>
     <p id="homeErr" class="err"></p>
+    <p id="waitMsg" class="ok hidden">⏳ طلبك اتبعت… مستني مسؤول الغرفة يقبلك</p>
   </div>
 
   <!-- Room -->
   <div id="room" class="card hidden">
-    <h2 id="roomTitle" style="margin:0 0 4px;"></h2>
+    <h2 id="roomTitle" style="margin:0 0 4px;"></h2><span id="adminBadge" class="admin-badge hidden">👑 أنت مسؤول الغرفة</span>
     <p class="muted">ابعت الكود وكلمة السر للفريق بس — متنشروش في مكان عام.</p>
+    <div id="pendingBox" class="pending-box hidden"><b>🔔 طلبات دخول مستنية موافقتك:</b><div id="pendingList"></div></div>
     <div class="code" id="roomCode"></div>
     <div class="row">
       <button class="secondary" onclick="copyCode()">نسخ الكود</button>
       <button class="secondary" onclick="leaveRoom()">خروج من الغرفة</button>
-      <button class="danger" onclick="endSession()">إنهاء الجلسة وحذف كل حاجة</button>
+      <button id="endBtn" class="danger hidden" onclick="endSession()">إنهاء الجلسة وحذف كل حاجة</button>
     </div>
     <p class="muted" id="onlineLine"></p>
     <label>النص المشترك (بيتحفظ تلقائيًا وبيظهر لكل اللي في الغرفة)</label>
@@ -160,7 +170,7 @@ function setTheme(t) {
   document.querySelectorAll('[data-theme-btn]').forEach(b => b.classList.toggle('active', b.getAttribute('data-theme-btn') === t));
 }
 try { var savedTheme = localStorage.getItem('ab3t-theme'); if (savedTheme) setTheme(savedTheme); } catch (e) {}
-let code = '', password = '', userId = '', pollTimer = null, lastText = '', uploading = false;
+let code = '', password = '', userId = '', pollTimer = null, lastText = '', uploading = false, isAdmin = false, requestTimer = null;
 
 function showTab(t) {
   document.getElementById('tabCreate').classList.toggle('active', t === 'create');
@@ -186,25 +196,53 @@ async function createRoom() {
     const r = await fetch('/api/rooms', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ name, password: p1 }) });
     const d = await r.json();
     if (!r.ok) { err.textContent = d.error || 'حصل خطأ'; return; }
+    isAdmin = !!d.isAdmin;
     enterRoom(d.code, p1, d.userId, name);
   } catch (e) { err.textContent = 'مش قادر أوصل للسيرفر'; }
 }
 async function joinRoom() {
   const c = document.getElementById('joinCode').value.trim().toUpperCase();
   const p = document.getElementById('joinPass').value;
+  const nm = document.getElementById('joinName').value.trim() || 'ضيف';
   const err = document.getElementById('homeErr');
   if (!c || !p) { err.textContent = 'اكتب الكود وكلمة السر'; return; }
   err.textContent = '';
   try {
-    const r = await fetch('/api/rooms/' + encodeURIComponent(c) + '/join', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ password: p }) });
+    const r = await fetch('/api/rooms/' + encodeURIComponent(c) + '/join', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ password: p, name: nm }) });
     const d = await r.json();
     if (!r.ok) { err.textContent = d.error || 'حصل خطأ'; return; }
+    if (d.pending) {
+      document.getElementById('waitMsg').classList.remove('hidden');
+      requestTimer = setInterval(async () => {
+        try {
+          const rr = await fetch('/api/rooms/' + encodeURIComponent(c) + '/request/' + encodeURIComponent(d.requestId) + '?password=' + encodeURIComponent(p));
+          const dd = await rr.json();
+          if (dd.status === 'approved') {
+            clearInterval(requestTimer);
+            isAdmin = false;
+            enterRoom(c, p, dd.userId, dd.name);
+            renderState(dd);
+          } else if (dd.status === 'rejected') {
+            clearInterval(requestTimer);
+            document.getElementById('waitMsg').classList.add('hidden');
+            err.textContent = 'مسؤول الغرفة رفض دخولك';
+          }
+        } catch (e) {}
+      }, 3000);
+      return;
+    }
     enterRoom(c, p, d.userId, d.name);
     renderState(d);
   } catch (e) { err.textContent = 'مش قادر أوصل للسيرفر'; }
 }
+async function decideRequest(requestId, action) {
+  await fetch('/api/rooms/' + encodeURIComponent(code) + '/pending/' + encodeURIComponent(requestId) + '/' + action, { method: 'POST', headers: {'x-password': password, 'x-user-id': userId} });
+  poll();
+}
 function enterRoom(c, p, uid, name) {
   code = c; password = p; userId = uid;
+  document.getElementById('adminBadge').classList.toggle('hidden', !isAdmin);
+  document.getElementById('endBtn').classList.toggle('hidden', !isAdmin);
   document.getElementById('home').classList.add('hidden');
   document.getElementById('room').classList.remove('hidden');
   document.getElementById('roomCode').textContent = code;
@@ -223,6 +261,31 @@ async function poll() {
   } catch (e) {}
 }
 function renderState(d) {
+  if (typeof d.isAdmin === 'boolean') {
+    isAdmin = d.isAdmin;
+    document.getElementById('adminBadge').classList.toggle('hidden', !isAdmin);
+    document.getElementById('endBtn').classList.toggle('hidden', !isAdmin);
+  }
+  const pb = document.getElementById('pendingBox');
+  const pl = document.getElementById('pendingList');
+  if (isAdmin && d.pending && d.pending.length) {
+    pb.classList.remove('hidden');
+    pl.innerHTML = '';
+    d.pending.forEach(p => {
+      const div = document.createElement('div');
+      div.className = 'pending-item';
+      const nm = document.createElement('span');
+      nm.className = 'name'; nm.textContent = p.name || 'ضيف';
+      const ok = document.createElement('button');
+      ok.textContent = '✅ قبول'; ok.className = 'ok-btn';
+      ok.onclick = () => decideRequest(p.requestId, 'approve');
+      const no = document.createElement('button');
+      no.textContent = '❌ رفض'; no.className = 'danger';
+      no.onclick = () => decideRequest(p.requestId, 'reject');
+      div.appendChild(nm); div.appendChild(ok); div.appendChild(no);
+      pl.appendChild(div);
+    });
+  } else if (pb) { pb.classList.add('hidden'); pl.innerHTML = ''; }
   const ta = document.getElementById('sharedText');
   if (document.activeElement !== ta && d.text !== lastText) { ta.value = d.text || ''; lastText = d.text || ''; }
   if (d.textUpdatedAt) document.getElementById('textMeta').textContent = 'آخر تعديل: ' + new Date(d.textUpdatedAt).toLocaleTimeString('ar-EG');
