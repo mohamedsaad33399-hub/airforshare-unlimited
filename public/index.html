@@ -50,16 +50,57 @@
   .tabs button { flex: 1; margin-top: 0; background: transparent; border: 1px solid transparent; border-radius: 999px; box-shadow: none; }
   .tabs button.active { background: linear-gradient(135deg, #f97316, #dc2626); box-shadow: 0 4px 14px rgba(249,115,22,0.45); }
   .shaabi-foot { text-align: center; color: #fde68a; font-weight: 700; font-size: 14px; margin-top: 8px; line-height: 1.7; }
+
+  .themes { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 14px; }
+  .themes span { font-size: 14px; font-weight: 700; color: #fde68a; }
+  .themes button { margin: 0; padding: 8px 12px; font-size: 13px; border-radius: 999px; box-shadow: none; }
+  .themes button.active { outline: 3px solid #fff; }
+  /* Theme overrides */
+  body[data-theme="cool"] { background: linear-gradient(135deg, #7c3aed, #4f46e5 45%, #0ea5e9); }
+  body[data-theme="cool"] h1 { background: linear-gradient(90deg, #ffffff, #67e8f9 55%, #c4b5fd); -webkit-background-clip: text; background-clip: text; }
+  body[data-theme="cool"] button { background: linear-gradient(135deg, #06b6d4, #8b5cf6); box-shadow: 0 4px 16px rgba(6,182,212,0.45); }
+  body[data-theme="cool"] .tabs button.active { background: linear-gradient(135deg, #06b6d4, #8b5cf6); }
+  body[data-theme="cool"] .card { border-color: rgba(255,255,255,0.25); background: rgba(255,255,255,0.10); }
+  body[data-theme="dark"] { background: linear-gradient(160deg, #0f172a, #1e293b 60%, #0f172a); }
+  body[data-theme="dark"] h1 { background: linear-gradient(90deg, #fff, #93c5fd); -webkit-background-clip: text; background-clip: text; }
+  body[data-theme="dark"] button { background: #2563eb; box-shadow: 0 4px 16px rgba(37,99,235,0.45); }
+  body[data-theme="dark"] .tabs button.active { background: #2563eb; }
+  body[data-theme="dark"] .card { border-color: #334155; background: #1e293b; }
+  body[data-theme="light"] { background: linear-gradient(160deg, #fef9c3, #fde68a 40%, #bae6fd); color: #1f2937; }
+  body[data-theme="light"] h1 { background: linear-gradient(90deg, #dc2626, #ea580c); -webkit-background-clip: text; background-clip: text; }
+  body[data-theme="light"] .sub, body[data-theme="light"] .muted, body[data-theme="light"] label { color: #374151; }
+  body[data-theme="light"] .card { background: rgba(255,255,255,0.85); border-color: rgba(0,0,0,0.08); }
+  body[data-theme="light"] input, body[data-theme="light"] textarea { background: #fff; border-color: #d1d5db; color: #111827; }
+  body[data-theme="light"] .themes span, body[data-theme="light"] .shaabi-tag, body[data-theme="light"] .shaabi-foot { color: #92400e; }
+  body[data-theme="light"] button.secondary { background: #e5e7eb; color: #111827; border-color: #d1d5db; }
+  body[data-theme="green"] { background: linear-gradient(160deg, #052e16, #166534 45%, #059669); }
+  body[data-theme="green"] h1 { background: linear-gradient(90deg, #fef08a, #86efac 55%, #6ee7b7); -webkit-background-clip: text; background-clip: text; }
+  body[data-theme="green"] button { background: linear-gradient(135deg, #059669, #16a34a); box-shadow: 0 4px 16px rgba(5,150,105,0.5); }
+  body[data-theme="green"] .tabs button.active { background: linear-gradient(135deg, #059669, #16a34a); }
+  body[data-theme="green"] .card { border-color: rgba(134,239,172,0.35); }
+  body[data-theme="pink"] { background: linear-gradient(160deg, #4c0519, #9d174d 45%, #7c3aed); }
+  body[data-theme="pink"] h1 { background: linear-gradient(90deg, #fff, #f9a8d4 55%, #fda4af); -webkit-background-clip: text; background-clip: text; }
+  body[data-theme="pink"] button { background: linear-gradient(135deg, #ec4899, #8b5cf6); box-shadow: 0 4px 16px rgba(236,72,153,0.5); }
+  body[data-theme="pink"] .tabs button.active { background: linear-gradient(135deg, #ec4899, #8b5cf6); }
+  body[data-theme="pink"] .card { border-color: rgba(249,168,212,0.35); }
   @media (max-width: 520px) { h1 { font-size: 30px; } .meme { font-size: 18px; } .meme img { width: 92px; height: 92px; } .code { font-size: 26px; letter-spacing: 4px; } .card { padding: 16px; } }
 </style>
 </head>
-<body>
+<body data-theme="shaabi">
 <div class="wrap">
   <div class="shaabi-strip"></div>
   <h1>📤 ابعت يا دولي</h1>
   <div class="meme"><img src="/public/meme.png" alt="يارب صبحنا وربحنا"><span>يارب صبحنا وربحنا وبين عبادك ما تفضحنا 🙏</span></div>
   <p class="sub">شارك نص أو ملفات مع فريق الشغل من أي تليفون — من غير حدود لعدد الملفات. الغرفة خاصة: اللي معاه الكود وكلمة السر بس يقدر يدخل.</p>
   <p class="shaabi-tag">☕ من قلب الشارع المصري — ابعتها وخلاص، يا دولي 🇪🇬</p>
+  <div class="themes"><span>🎨 اختار الثيم اللي يريحك:</span>
+    <button type="button" data-theme-btn="shaabi" class="active" onclick="setTheme('shaabi')">🔥 شعبي</button>
+    <button type="button" data-theme-btn="cool" onclick="setTheme('cool')">💜 كول</button>
+    <button type="button" data-theme-btn="dark" onclick="setTheme('dark')">🌙 داكن</button>
+    <button type="button" data-theme-btn="light" onclick="setTheme('light')">☀️ فاتح</button>
+    <button type="button" data-theme-btn="green" onclick="setTheme('green')">🌿 أخضر</button>
+    <button type="button" data-theme-btn="pink" onclick="setTheme('pink')">🌸 وردي</button>
+  </div>
 
   <div class="warn">🔒 <b>مهم:</b> أي ملف أو نص في الغرفة <b>بيتمسح نهائيًا أول ما الجلسة تخلص</b> — لما كل اللي في الغرفة يخرجوا، أو لما تدوس "إنهاء الجلسة وحذف كل حاجة". مفيش حاجة بتتخزن على السيرفر بعد الجلسة.</div>
 
@@ -111,6 +152,12 @@
 </div>
 
 <script>
+function setTheme(t) {
+  document.body.setAttribute('data-theme', t);
+  try { localStorage.setItem('ab3t-theme', t); } catch (e) {}
+  document.querySelectorAll('[data-theme-btn]').forEach(b => b.classList.toggle('active', b.getAttribute('data-theme-btn') === t));
+}
+try { var savedTheme = localStorage.getItem('ab3t-theme'); if (savedTheme) setTheme(savedTheme); } catch (e) {}
 let code = '', password = '', userId = '', pollTimer = null, lastText = '', uploading = false;
 
 function showTab(t) {
