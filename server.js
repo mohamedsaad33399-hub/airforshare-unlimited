@@ -84,6 +84,7 @@ function deleteRoom(code, reason) {
   for (const f of room.files.values()) f.buffer = null;
   room.files.clear();
   if (room.messages) room.messages.length = 0;
+  if (room.voices) { for (const v of room.voices.values()) v.buffer = null; room.voices.clear(); }
   room.text = '';
   rooms.delete(code);
   console.log(`[room deleted] ${code} — ${reason}`);
@@ -141,7 +142,7 @@ const server = http.createServer(async (req, res) => {
       const userId = crypto.randomUUID();
       rooms.set(code, {
         code, name, salt, passwordHash: hashPassword(password, salt),
-        text: '', textUpdatedAt: null, files: new Map(), messages: [],
+        text: '', textUpdatedAt: null, files: new Map(), messages: [], voices: new Map(),
         users: new Map([[userId, { lastSeen: Date.now(), name: userName }]]),
         adminUserId: userId, pending: new Map(),
         createdAt: Date.now(), lastActivity: Date.now(),
@@ -223,10 +224,55 @@ const server = http.createServer(async (req, res) => {
       const text = String(body.text || '').trim().slice(0, 2000);
       if (!text) return sendJson(res, 400, { error: 'اكتب رسالة الأول' });
       const sender = room.users.get(userId);
-      room.messages.push({ id: crypto.randomUUID(), userId, name: sender ? sender.name : 'ضيف', text, time: Date.now() });
+      room.messages.push({ id: crypto.randomUUID(), userId, name: sender ? sender.name : 'ضيف', text, time: Date.now(), type: 'text', reactions: {} });
       if (room.messages.length > 200) room.messages.splice(0, room.messages.length - 200);
       touch(room, userId);
       return sendJson(res, 200, { ok: true });
+    }
+    // Send a voice message (recorded audio, max 5 MB ~ a few minutes)
+    if (req.method === 'POST' && sub === 'voice') {
+      const type = req.headers['x-file-type'] || 'audio/webm';
+      const duration = Math.min(600, Math.max(0, parseInt(req.headers['x-duration'] || '0', 10) || 0));
+      const chunks = [];
+      let size = 0;
+      for await (const chunk of req) {
+        size += chunk.length;
+        if (size > 5 * 1024 * 1024) return sendJson(res, 413, { error: 'الريكورد أكبر من 5 ميجا — سجل ريكورد أقصر' });
+        chunks.push(chunk);
+      }
+      const id = crypto.randomUUID();
+      room.voices.set(id, { id, buffer: Buffer.concat(chunks), type: type.slice(0, 80) });
+      const sender = room.users.get(userId);
+      room.messages.push({ id: crypto.randomUUID(), userId, name: sender ? sender.name : 'ضيف', text: '', time: Date.now(), type: 'voice', voiceId: id, duration, reactions: {} });
+      if (room.messages.length > 200) room.messages.splice(0, room.messages.length - 200);
+      touch(room, userId);
+      return sendJson(res, 200, { ok: true });
+    }
+    // React to a message (toggle: same emoji again removes it)
+    if (req.method === 'POST' && sub.startsWith('messages/') && sub.endsWith('/react')) {
+      const msgId = sub.split('/')[1];
+      const body = await readJson(req, 64 * 1024);
+      const emoji = String(body.emoji || '').slice(0, 8);
+      const allowed = ['👍','❤️','😂','😮','😢','🔥','👏'];
+      if (!allowed.includes(emoji)) return sendJson(res, 400, { error: 'ريأكت غير مدعوم' });
+      const msg = room.messages.find(m => m.id === msgId);
+      if (!msg) return sendJson(res, 404, { error: 'الرسالة مش موجودة' });
+      if (!msg.reactions) msg.reactions = {};
+      const list = msg.reactions[emoji] || [];
+      const i = list.indexOf(userId);
+      if (i >= 0) list.splice(i, 1); else list.push(userId);
+      if (list.length) msg.reactions[emoji] = list; else delete msg.reactions[emoji];
+      touch(room, userId);
+      return sendJson(res, 200, { ok: true, reactions: msg.reactions });
+    }
+    // Download a voice message
+    if (req.method === 'GET' && sub.startsWith('voice/')) {
+      const id = sub.split('/')[1];
+      const v = room.voices.get(id);
+      if (!v) return sendJson(res, 404, { error: 'الريكورد مش موجود' });
+      res.writeHead(200, { 'Content-Type': v.type, 'Content-Length': v.buffer.length });
+      res.end(v.buffer);
+      return;
     }
     // Legacy shared text (kept for old clients; new UI uses /messages)
     if (req.method === 'POST' && sub === 'text') {
