@@ -54,13 +54,16 @@ function readJson(req, maxBytes = 2 * 1024 * 1024) {
 function getRoom(code) {
   return rooms.get((code || '').toUpperCase());
 }
-function roomPublic(room) {
+function roomPublic(room, userId) {
+  const isAdmin = !!userId && userId === room.adminUserId;
   return {
     code: room.code,
     name: room.name,
     text: room.text,
     textUpdatedAt: room.textUpdatedAt,
     usersOnline: [...room.users.values()].filter(u => Date.now() - u.lastSeen < 60000).length,
+    isAdmin,
+    pending: isAdmin ? [...room.pending.values()].filter(p => p.status === 'pending').map(p => ({ requestId: p.requestId, name: p.name, createdAt: p.createdAt })) : [],
     files: [...room.files.values()].map(f => ({
       id: f.id, name: f.name, type: f.type, size: f.size, uploadedAt: f.uploadedAt,
     })),
@@ -68,7 +71,7 @@ function roomPublic(room) {
 }
 function touch(room, userId) {
   room.lastActivity = Date.now();
-  if (userId) room.users.set(userId, { lastSeen: Date.now() });
+  if (userId && room.users.has(userId)) room.users.set(userId, { lastSeen: Date.now() });
 }
 function deleteRoom(code, reason) {
   const room = rooms.get(code);
@@ -85,6 +88,9 @@ function deleteRoom(code, reason) {
 setInterval(() => {
   const now = Date.now();
   for (const [code, room] of rooms) {
+    for (const [rid, p] of room.pending) {
+      if (p.status === 'pending' && now - p.createdAt > 5 * 60 * 1000) room.pending.delete(rid);
+    }
     const online = [...room.users.values()].some(u => now - u.lastSeen < 60000);
     if (!online && now - room.lastActivity > EMPTY_ROOM_TTL_MS) {
       deleteRoom(code, 'no one online for 5 minutes (session ended)');
@@ -131,10 +137,11 @@ const server = http.createServer(async (req, res) => {
         code, name, salt, passwordHash: hashPassword(password, salt),
         text: '', textUpdatedAt: null, files: new Map(),
         users: new Map([[userId, { lastSeen: Date.now() }]]),
+        adminUserId: userId, pending: new Map(),
         createdAt: Date.now(), lastActivity: Date.now(),
       });
-      console.log(`[room created] ${code} (${name})`);
-      return sendJson(res, 201, { code, userId });
+      console.log(`[room created] ${code} (${name}) admin=${userId}`);
+      return sendJson(res, 201, { code, userId, isAdmin: true });
     }
 
     // ---- Room routes: /api/rooms/:code/... ----
@@ -149,7 +156,7 @@ const server = http.createServer(async (req, res) => {
     const authed = password && hashPassword(String(password), room.salt) === room.passwordHash;
     const userId = req.headers['x-user-id'] || url.searchParams.get('userId') || '';
 
-    // Join (POST) — also used to get a userId
+    // Join (POST) — creates an approval request; the admin must accept it
     if (req.method === 'POST' && sub === 'join') {
       const body = await readJson(req).catch(() => ({}));
       const pw = String(body.password || '');
@@ -157,18 +164,52 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 401, { error: 'كلمة السر غير صحيحة' });
       }
       const newUserId = crypto.randomUUID();
-      room.users.set(newUserId, { lastSeen: Date.now() });
+      const requestId = crypto.randomUUID();
+      const name = String(body.name || 'ضيف').slice(0, 40) || 'ضيف';
+      room.pending.set(requestId, { requestId, userId: newUserId, name, status: 'pending', createdAt: Date.now() });
       room.lastActivity = Date.now();
-      return sendJson(res, 200, { ...roomPublic(room), userId: newUserId });
+      return sendJson(res, 200, { pending: true, requestId, userId: newUserId });
+    }
+    // Check a join request's status (pending / approved / rejected)
+    if (req.method === 'GET' && sub.startsWith('request/')) {
+      const requestId = sub.split('/')[1];
+      const p = room.pending.get(requestId);
+      if (!p) return sendJson(res, 404, { error: 'الطلب مش موجود' });
+      if (p.status === 'approved') return sendJson(res, 200, { ...roomPublic(room, p.userId), userId: p.userId, status: 'approved' });
+      return sendJson(res, 200, { status: p.status });
     }
 
     // Everything below needs the room password
     if (!authed) return sendJson(res, 401, { error: 'كلمة السر غير صحيحة' });
+    // And membership: pending joiners (not yet approved by the admin) get nothing
+    if (!room.users.has(userId) && sub !== 'leave') {
+      return sendJson(res, 401, { error: 'مستني موافقة مسؤول الغرفة' });
+    }
 
     // Poll state + heartbeat
     if (req.method === 'GET' && sub === 'state') {
       touch(room, userId);
-      return sendJson(res, 200, roomPublic(room));
+      return sendJson(res, 200, roomPublic(room, userId));
+    }
+    // Approve / reject a join request — admin only
+    if (req.method === 'POST' && sub.startsWith('pending/')) {
+      if (userId !== room.adminUserId) return sendJson(res, 403, { error: 'بس مسؤول الغرفة يقدر يقبل أو يرفض' });
+      const parts = sub.split('/');
+      const requestId = parts[1];
+      const action = parts[2];
+      const p = room.pending.get(requestId);
+      if (!p) return sendJson(res, 404, { error: 'الطلب مش موجود' });
+      if (action === 'approve') {
+        p.status = 'approved';
+        room.users.set(p.userId, { lastSeen: Date.now() });
+        room.lastActivity = Date.now();
+        return sendJson(res, 200, { ok: true, approved: true });
+      }
+      if (action === 'reject') {
+        p.status = 'rejected';
+        return sendJson(res, 200, { ok: true, rejected: true });
+      }
+      return sendJson(res, 404, { error: 'not found' });
     }
     // Update shared text
     if (req.method === 'POST' && sub === 'text') {
@@ -227,12 +268,17 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req).catch(() => ({}));
       const uid = body.userId || userId;
       if (uid) room.users.delete(uid);
+      if (uid && uid === room.adminUserId && room.users.size > 0) {
+        room.adminUserId = [...room.users.keys()][0];
+        console.log(`[admin transferred] ${code} -> ${room.adminUserId}`);
+      }
       room.lastActivity = Date.now();
       return sendJson(res, 200, { ok: true, usersOnline: room.users.size });
     }
-    // End session NOW — deletes the room, its text and ALL files immediately
+    // End session NOW — admin only; deletes the room, its text and ALL files immediately
     if (req.method === 'POST' && sub === 'end') {
-      deleteRoom(code, 'session ended by creator');
+      if (userId !== room.adminUserId) return sendJson(res, 403, { error: 'بس مسؤول الغرفة يقدر ينهي الجلسة ويمسحها' });
+      deleteRoom(code, 'session ended by admin');
       return sendJson(res, 200, { ok: true, deleted: true });
     }
 
