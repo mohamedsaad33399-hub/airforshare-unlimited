@@ -252,9 +252,8 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && sub.startsWith('messages/') && sub.endsWith('/react')) {
       const msgId = sub.split('/')[1];
       const body = await readJson(req, 64 * 1024);
-      const emoji = String(body.emoji || '').slice(0, 8);
-      const allowed = ['👍','❤️','😂','😮','😢','🔥','👏'];
-      if (!allowed.includes(emoji)) return sendJson(res, 400, { error: 'ريأكت غير مدعوم' });
+      const emoji = String(body.emoji || '').trim().slice(0, 12);
+      if (!emoji || /\s/.test(emoji)) return sendJson(res, 400, { error: 'ريأكت غير مدعوم' });
       const msg = room.messages.find(m => m.id === msgId);
       if (!msg) return sendJson(res, 404, { error: 'الرسالة مش موجودة' });
       if (!msg.reactions) msg.reactions = {};
