@@ -1,7 +1,8 @@
 // AirForShare Unlimited — Deployable server (Node.js, zero dependencies)
 // Rooms + text + files live ONLY in RAM. Nothing is written to disk.
-// When a session ends (everyone leaves, or the creator ends it, or 5 min
+// When a session ends (the admin leaves or ends it, or 5 min
 // with nobody online) the room, its text and ALL its files are deleted.
+// Only the admin can delete the room; anyone else just leaves.
 // Free-hosting friendly: `node server.js` — no build step, no database.
 
 const http = require('http');
@@ -267,10 +268,12 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && sub === 'leave') {
       const body = await readJson(req).catch(() => ({}));
       const uid = body.userId || userId;
+      const wasAdmin = uid && uid === room.adminUserId;
       if (uid) room.users.delete(uid);
-      if (uid && uid === room.adminUserId && room.users.size > 0) {
-        room.adminUserId = [...room.users.keys()][0];
-        console.log(`[admin transferred] ${code} -> ${room.adminUserId}`);
+      if (wasAdmin) {
+        // Admin leaving ends the whole session: room + text + files are deleted at once
+        deleteRoom(code, 'admin left — session ended');
+        return sendJson(res, 200, { ok: true, deleted: true, usersOnline: 0 });
       }
       room.lastActivity = Date.now();
       return sendJson(res, 200, { ok: true, usersOnline: room.users.size });
