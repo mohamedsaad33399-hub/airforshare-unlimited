@@ -72,6 +72,13 @@
   .react-add { font-weight: 800; }
   .msg audio { max-width: 100%; margin-top: 4px; height: 36px; }
   .voice-label { font-size: 12px; opacity: 0.85; }
+  .avatar { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 50%; color: #fff; font-weight: 800; font-size: 14px; flex-shrink: 0; vertical-align: middle; }
+  .avatar.big { width: 38px; height: 38px; font-size: 18px; }
+  .avatar-pick { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .avatar-pick span { font-size: 26px; cursor: pointer; padding: 4px; border-radius: 50%; border: 2px solid transparent; line-height: 1; }
+  .avatar-pick span.sel { border-color: #fde68a; background: rgba(253,230,138,0.25); }
+  .who .avatar { width: 22px; height: 22px; font-size: 11px; margin-inline-end: 5px; }
+  .online-avatars { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
   .admin-badge { display: inline-block; background: linear-gradient(90deg, #f59e0b, #ef4444); color: #fff; font-weight: 800; font-size: 13px; padding: 4px 12px; border-radius: 999px; margin-inline-start: 8px; }
   .pending-box { background: rgba(251,191,36,0.15); border: 1px solid rgba(251,191,36,0.6); border-radius: 12px; padding: 12px; margin: 12px 0; }
   .pending-item { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
@@ -141,6 +148,8 @@
     <div id="paneCreate">
       <label>اسمك (هيبان جنب رسايلك وملفاتك)</label>
       <input id="createName" placeholder="مثال: محمد">
+      <label>اختار صورتك (أفاتار) — أو سيبها فاضية وهتطلع أول حرف من اسمك</label>
+      <div class="avatar-pick" id="createAvatarPick"></div>
       <label>اسم الغرفة</label>
       <input id="roomName" placeholder="مثال: غرفة المخزن">
       <label>باسورد الغرفة (ابعته لزمايلك مع الكود)</label>
@@ -152,6 +161,8 @@
     <div id="paneJoin" class="hidden">
       <label>اسمك (هيبان لمسؤول الغرفة عشان يقبلك)</label>
       <input id="joinName" placeholder="مثال: محمد">
+      <label>اختار صورتك (أفاتار)</label>
+      <div class="avatar-pick" id="joinAvatarPick"></div>
       <label>كود الغرفة (6 حروف)</label>
       <input id="joinCode" placeholder="مثال: KN8HA9" style="text-transform:uppercase; letter-spacing:4px; text-align:center;">
       <label>باسورد الغرفة</label>
@@ -196,6 +207,30 @@ function setTheme(t) {
 }
 try { var savedTheme = localStorage.getItem('ab3t-theme'); if (savedTheme) setTheme(savedTheme); } catch (e) {}
 let code = '', password = '', userId = '', pollTimer = null, lastText = '', uploading = false, isAdmin = false, requestTimer = null;
+let createAvatar = '', joinAvatar = '';
+const AVATAR_CHOICES = ['😀','😎','🦁','🐼','🦊','🐯','🦄','🐸','🐵','👑','🤖','👻','💪','🔥','⚡','🌙','☕','🚀','🎸','⚽'];
+function buildAvatarPicker(elId, get, set) {
+  const box = document.getElementById(elId);
+  if (!box) return;
+  AVATAR_CHOICES.forEach(em => {
+    const s = document.createElement('span'); s.textContent = em;
+    s.onclick = () => {
+      if (get() === em) { set(''); s.classList.remove('sel'); }
+      else { set(em); box.querySelectorAll('span').forEach(x => x.classList.remove('sel')); s.classList.add('sel'); }
+    };
+    box.appendChild(s);
+  });
+}
+buildAvatarPicker('createAvatarPick', () => createAvatar, v => createAvatar = v);
+buildAvatarPicker('joinAvatarPick', () => joinAvatar, v => joinAvatar = v);
+function avatarEl(av, color, name, big) {
+  const s = document.createElement('span');
+  s.className = 'avatar' + (big ? ' big' : '');
+  if (av) { s.textContent = av; s.style.background = color || '#78716c'; }
+  else { s.textContent = (name || 'ض').trim().charAt(0); s.style.background = color || '#78716c'; }
+  s.title = name || '';
+  return s;
+}
 
 function showTab(t) {
   document.getElementById('tabCreate').classList.toggle('active', t === 'create');
@@ -219,7 +254,7 @@ async function createRoom() {
   if (p1 !== p2) { err.textContent = 'الباسورد والتأكيد مش زي بعض'; return; }
   err.textContent = '';
   try {
-    const r = await fetch('/api/rooms', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ name, password: p1, userName }) });
+    const r = await fetch('/api/rooms', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ name, password: p1, userName, avatar: createAvatar }) });
     const d = await r.json();
     if (!r.ok) { err.textContent = d.error || 'حصلت مشكلة'; return; }
     isAdmin = !!d.isAdmin;
@@ -234,7 +269,7 @@ async function joinRoom() {
   if (!c || !p) { err.textContent = 'اكتب الكود والباسورد'; return; }
   err.textContent = '';
   try {
-    const r = await fetch('/api/rooms/' + encodeURIComponent(c) + '/join', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ password: p, name: nm }) });
+    const r = await fetch('/api/rooms/' + encodeURIComponent(c) + '/join', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ password: p, name: nm, avatar: joinAvatar }) });
     const d = await r.json();
     if (!r.ok) { err.textContent = d.error || 'حصلت مشكلة'; return; }
     if (d.pending) {
@@ -300,6 +335,7 @@ function renderState(d) {
     d.pending.forEach(p => {
       const div = document.createElement('div');
       div.className = 'pending-item';
+      div.appendChild(avatarEl(p.avatar, p.color, p.name));
       const nm = document.createElement('span');
       nm.className = 'name'; nm.textContent = p.name || 'ضيف';
       const ok = document.createElement('button');
@@ -314,7 +350,15 @@ function renderState(d) {
   } else if (pb) { pb.classList.add('hidden'); pl.innerHTML = ''; }
   document.getElementById('onlineLine').textContent = 'اللي موجودين دلوقتي: ' + (d.usersOnline || 0);
   if (d.users && d.users.length) {
-    document.getElementById('onlineNames').textContent = '👥 الموجودين: ' + d.users.map(u => u.name + (u.isAdmin ? ' 👑' : '')).join('، ');
+    const on = document.getElementById('onlineNames');
+    on.innerHTML = '';
+    const t = document.createElement('span'); t.textContent = '👥 الموجودين: ';
+    on.appendChild(t);
+    d.users.forEach((u, i) => {
+      on.appendChild(avatarEl(u.avatar, u.color, u.name));
+      const nm = document.createElement('span'); nm.textContent = ' ' + u.name + (u.isAdmin ? ' 👑' : '') + (i < d.users.length - 1 ? '، ' : '');
+      on.appendChild(nm);
+    });
   }
   const log = document.getElementById('chatLog');
   const msgs = d.messages || [];
@@ -326,7 +370,9 @@ function renderState(d) {
     msgs.forEach(m => {
       const div = document.createElement('div');
       div.className = 'msg' + (m.userId === userId ? ' own' : '');
-      const who = document.createElement('span'); who.className = 'who'; who.textContent = m.name || 'ضيف';
+      const who = document.createElement('span'); who.className = 'who';
+      who.appendChild(avatarEl(m.avatar, m.color, m.name));
+      const wn = document.createElement('span'); wn.textContent = m.name || 'ضيف'; who.appendChild(wn);
       div.appendChild(who);
       if (m.type === 'voice' && m.voiceId) {
         const vl = document.createElement('span'); vl.className = 'voice-label'; vl.textContent = '🎙️ ريكورد صوتي' + (m.duration ? ' (' + Math.floor(m.duration/60) + ':' + String(m.duration%60).padStart(2,'0') + ')' : '');
@@ -375,7 +421,7 @@ function renderState(d) {
     const div = document.createElement('div');
     div.className = 'file';
     div.innerHTML = '<span class="name"></span><span class="size"></span>';
-    div.querySelector('.name').textContent = f.name + ' — ' + (f.uploadedBy || 'ضيف');
+    div.querySelector('.name').textContent = (f.uploadedByAvatar ? f.uploadedByAvatar + ' ' : '') + f.name + ' — ' + (f.uploadedBy || 'ضيف');
     div.querySelector('.size').textContent = fmtSize(f.size);
     const a = document.createElement('a');
     a.href = '/api/rooms/' + encodeURIComponent(code) + '/files/' + encodeURIComponent(f.id) + '?password=' + encodeURIComponent(password);
