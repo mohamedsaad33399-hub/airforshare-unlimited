@@ -66,8 +66,10 @@
   .react-chip { background: rgba(255,255,255,0.15); border-radius: 999px; padding: 1px 8px; font-size: 13px; cursor: pointer; border: 1px solid transparent; }
   .react-chip.mine { border-color: #fde68a; background: rgba(253,230,138,0.25); }
   .react-add { background: transparent; border: none; font-size: 15px; cursor: pointer; padding: 2px 4px; opacity: 0.7; }
-  .react-picker { display: flex; gap: 4px; margin-top: 5px; background: rgba(0,0,0,0.35); border-radius: 999px; padding: 4px 8px; width: fit-content; }
-  .react-picker span { font-size: 20px; cursor: pointer; }
+  .react-picker { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; margin-top: 5px; background: rgba(0,0,0,0.45); border-radius: 12px; padding: 8px; max-height: 170px; overflow-y: auto; width: 100%; }
+  .react-picker span { font-size: 22px; cursor: pointer; text-align: center; padding: 3px 0; border-radius: 8px; }
+  .react-picker span:hover { background: rgba(255,255,255,0.15); }
+  .react-add { font-weight: 800; }
   .msg audio { max-width: 100%; margin-top: 4px; height: 36px; }
   .voice-label { font-size: 12px; opacity: 0.85; }
   .admin-badge { display: inline-block; background: linear-gradient(90deg, #f59e0b, #ef4444); color: #fff; font-weight: 800; font-size: 13px; padding: 4px 12px; border-radius: 999px; margin-inline-start: 8px; }
@@ -346,12 +348,14 @@ function renderState(d) {
         chip.onclick = () => reactMessage(m.id, em);
         rr.appendChild(chip);
       });
-      const add = document.createElement('button'); add.className = 'react-add'; add.textContent = '😊';
+      const add = document.createElement('button'); add.className = 'react-add'; add.textContent = '+';
+      add.title = 'اختار أي إيموجي';
       add.onclick = () => {
         const ex = div.querySelector('.react-picker');
         if (ex) { ex.remove(); return; }
         const pk = document.createElement('div'); pk.className = 'react-picker';
-        ['👍','❤️','😂','😮','😢','🔥','👏'].forEach(em => {
+        const ALL_EMOJIS = '😀 😃 😄 😁 😆 😅 😂 🤣 😊 😇 🙂 🙃 😉 😌 😍 🥰 😘 😗 😙 😚 😋 😛 😝 😜 🤪 🤨 🧐 🤓 😎 🥸 🤩 🥳 😏 😒 😞 😔 😟 😕 🙁 ☹️ 😣 😖 😫 😩 🥺 😢 😭 😤 😠 😡 🤬 🤯 😳 🥵 🥶 😱 😨 😰 😥 😓 🤗 🤔 🤭 🤫 🤥 😶 😐 😑 😬 🙄 😯 😦 😧 😮 😲 🥱 😴 🤤 😪 😵 🤐 🤢 🤮 🤧 😷 🤒 🤕 🤑 🤠 😈 👿 👹 👺 🤡 💩 👻 💀 ☠️ 👽 👾 🤖 🎃 😺 😸 😹 😻 😼 😽 🙀 😿 😾 👍 👎 👌 ✌️ 🤞 🤟 🤘 🤙 👈 👉 👆 👇 ☝️ ✋ 🤚 🖐️ 🖖 👋 🤏 💪 🙏 ✍️ 👏 🙌 👐 🤲 🤝 💅 👊 ✊ 🤛 🤜 💯 💥 💫 💦 💨 🕳️ 💣 💬 👁️‍🗨️ 🗨️ 🗯️ 💭 💤 ❤️ 🧡 💛 💚 💙 💜 🖤 🤍 🤎 💔 ❣️ 💕 💞 💓 💗 💖 💘 💝 ✨ ⭐ 🌟 💫 🔥 🎉 🎊 🎈 🎁 🏆 🥇 🥈 🥉 ⚽ 🏀 🏈 ⚾ 🎾 🏐 🏉 🎱 🏓 🏸 🥅 🏒 🏑 🏏 🎿 ⛷️ 🏂 🛹 🛼 🛶 ⛵ 🚤 ✈️ 🚀 🛸 🚗 🚕 🚙 🚌 🚎 🏎️ 🚓 🚑 🚒 🚐 🛻 🚚 🚛 🚜 🏍️ 🛵 🚲 🛴 🚏 🛣️ 🛤️ 🛢️ ⛽ 🚨 🚥 🚦 🛑 🚧 ⚓ ⛴️ ⛽'.split(' ');
+        ALL_EMOJIS.forEach(em => {
           const s = document.createElement('span'); s.textContent = em;
           s.onclick = () => { reactMessage(m.id, em); pk.remove(); };
           pk.appendChild(s);
