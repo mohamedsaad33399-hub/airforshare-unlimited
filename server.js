@@ -64,18 +64,29 @@ function roomPublic(room, userId) {
     text: room.text,
     textUpdatedAt: room.textUpdatedAt,
     usersOnline: online.length,
-    users: online.map(([uid, u]) => ({ name: u.name || 'ضيف', isAdmin: uid === room.adminUserId })),
+    users: online.map(([uid, u]) => ({ name: u.name || 'ضيف', isAdmin: uid === room.adminUserId, avatar: u.avatar || '', color: u.color || avatarColor(u.name) })),
     messages: room.messages || [],
     isAdmin,
-    pending: isAdmin ? [...room.pending.values()].filter(p => p.status === 'pending').map(p => ({ requestId: p.requestId, name: p.name, createdAt: p.createdAt })) : [],
+    pending: isAdmin ? [...room.pending.values()].filter(p => p.status === 'pending').map(p => ({ requestId: p.requestId, name: p.name, avatar: p.avatar || '', color: avatarColor(p.name), createdAt: p.createdAt })) : [],
     files: [...room.files.values()].map(f => ({
-      id: f.id, name: f.name, type: f.type, size: f.size, uploadedAt: f.uploadedAt, uploadedBy: f.uploadedBy || 'ضيف',
+      id: f.id, name: f.name, type: f.type, size: f.size, uploadedAt: f.uploadedAt, uploadedBy: f.uploadedBy || 'ضيف', uploadedByAvatar: f.uploadedByAvatar || '', uploadedByColor: f.uploadedByColor || avatarColor(f.uploadedBy),
     })),
   };
 }
 function touch(room, userId) {
   room.lastActivity = Date.now();
-  if (userId && room.users.has(userId)) { const prev = room.users.get(userId); room.users.set(userId, { lastSeen: Date.now(), name: prev.name || 'ضيف' }); }
+  if (userId && room.users.has(userId)) { const prev = room.users.get(userId); room.users.set(userId, { lastSeen: Date.now(), name: prev.name || 'ضيف', avatar: prev.avatar || '', color: prev.color || avatarColor(prev.name) }); }
+}
+// Avatar color: deterministic per name, from a fixed palette
+const AVATAR_COLORS = ['#ef4444','#f97316','#f59e0b','#84cc16','#22c55e','#14b8a6','#06b6d4','#3b82f6','#8b5cf6','#ec4899','#f43f5e','#78716c'];
+function avatarColor(name) {
+  let h = 0;
+  for (const ch of String(name || '')) h = (h * 31 + ch.codePointAt(0)) % 997;
+  return AVATAR_COLORS[h % AVATAR_COLORS.length];
+}
+function cleanAvatar(v) {
+  const a = String(v || '').trim().slice(0, 12);
+  return a && !/\s/.test(a) ? a : '';
 }
 // Serve a buffer with HTTP Range support so browsers can seek/replay audio & video
 function serveBuffer(req, res, buffer, type, extraHeaders) {
@@ -154,6 +165,7 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req);
       const name = String(body.name || 'غرفة مشاركة').slice(0, 80);
       const userName = String(body.userName || 'المسؤول').slice(0, 40) || 'المسؤول';
+      const userAvatar = cleanAvatar(body.avatar);
       const password = String(body.password || '');
       if (password.length < 4) return sendJson(res, 400, { error: 'الباسورد لازم يكون 4 حروف أقل حاجة' });
       const code = newCode();
@@ -162,7 +174,7 @@ const server = http.createServer(async (req, res) => {
       rooms.set(code, {
         code, name, salt, passwordHash: hashPassword(password, salt),
         text: '', textUpdatedAt: null, files: new Map(), messages: [], voices: new Map(),
-        users: new Map([[userId, { lastSeen: Date.now(), name: userName }]]),
+        users: new Map([[userId, { lastSeen: Date.now(), name: userName, avatar: userAvatar, color: avatarColor(userName) }]]),
         adminUserId: userId, pending: new Map(),
         createdAt: Date.now(), lastActivity: Date.now(),
       });
@@ -192,7 +204,7 @@ const server = http.createServer(async (req, res) => {
       const newUserId = crypto.randomUUID();
       const requestId = crypto.randomUUID();
       const name = String(body.name || 'ضيف').slice(0, 40) || 'ضيف';
-      room.pending.set(requestId, { requestId, userId: newUserId, name, status: 'pending', createdAt: Date.now() });
+      room.pending.set(requestId, { requestId, userId: newUserId, name, avatar: cleanAvatar(body.avatar), status: 'pending', createdAt: Date.now() });
       room.lastActivity = Date.now();
       return sendJson(res, 200, { pending: true, requestId, userId: newUserId });
     }
@@ -227,7 +239,7 @@ const server = http.createServer(async (req, res) => {
       if (!p) return sendJson(res, 404, { error: 'الطلب مش موجود' });
       if (action === 'approve') {
         p.status = 'approved';
-        room.users.set(p.userId, { lastSeen: Date.now(), name: p.name || 'ضيف' });
+        room.users.set(p.userId, { lastSeen: Date.now(), name: p.name || 'ضيف', avatar: p.avatar || '', color: avatarColor(p.name) });
         room.lastActivity = Date.now();
         return sendJson(res, 200, { ok: true, approved: true });
       }
@@ -243,7 +255,7 @@ const server = http.createServer(async (req, res) => {
       const text = String(body.text || '').trim().slice(0, 2000);
       if (!text) return sendJson(res, 400, { error: 'اكتب رسالة الأول' });
       const sender = room.users.get(userId);
-      room.messages.push({ id: crypto.randomUUID(), userId, name: sender ? sender.name : 'ضيف', text, time: Date.now(), type: 'text', reactions: {} });
+      room.messages.push({ id: crypto.randomUUID(), userId, name: sender ? sender.name : 'ضيف', avatar: sender ? (sender.avatar || '') : '', color: sender ? (sender.color || avatarColor(sender.name)) : avatarColor('ضيف'), text, time: Date.now(), type: 'text', reactions: {} });
       if (room.messages.length > 200) room.messages.splice(0, room.messages.length - 200);
       touch(room, userId);
       return sendJson(res, 200, { ok: true });
@@ -262,7 +274,7 @@ const server = http.createServer(async (req, res) => {
       const id = crypto.randomUUID();
       room.voices.set(id, { id, buffer: Buffer.concat(chunks), type: type.slice(0, 80) });
       const sender = room.users.get(userId);
-      room.messages.push({ id: crypto.randomUUID(), userId, name: sender ? sender.name : 'ضيف', text: '', time: Date.now(), type: 'voice', voiceId: id, duration, reactions: {} });
+      room.messages.push({ id: crypto.randomUUID(), userId, name: sender ? sender.name : 'ضيف', avatar: sender ? (sender.avatar || '') : '', color: sender ? (sender.color || avatarColor(sender.name)) : avatarColor('ضيف'), text: '', time: Date.now(), type: 'voice', voiceId: id, duration, reactions: {} });
       if (room.messages.length > 200) room.messages.splice(0, room.messages.length - 200);
       touch(room, userId);
       return sendJson(res, 200, { ok: true });
@@ -317,7 +329,7 @@ const server = http.createServer(async (req, res) => {
       if (tooBig) return sendJson(res, 413, { error: `الملف أكبر من الحد المسموح بيه (${MAX_FILE_MB} ميجا)` });
       const id = crypto.randomUUID();
       const uploader = room.users.get(userId);
-      room.files.set(id, { id, name: fileName.slice(0, 200), type: fileType, size, buffer: Buffer.concat(chunks), uploadedAt: Date.now(), uploadedBy: uploader ? uploader.name : 'ضيف' });
+      room.files.set(id, { id, name: fileName.slice(0, 200), type: fileType, size, buffer: Buffer.concat(chunks), uploadedAt: Date.now(), uploadedBy: uploader ? uploader.name : 'ضيف', uploadedByAvatar: uploader ? (uploader.avatar || '') : '', uploadedByColor: uploader ? (uploader.color || avatarColor(uploader.name)) : avatarColor('ضيف') });
       touch(room, userId);
       console.log(`[upload] ${code} — ${fileName} (${size} bytes)`);
       return sendJson(res, 201, { ok: true, id, size });
