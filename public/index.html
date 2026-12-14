@@ -225,6 +225,15 @@
   .reply-bar span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .reply-bar button { margin: 0; padding: 8px 12px; font-size: 13px; min-height: 40px; }
   .reply-quote { display: block; background: var(--quote-bg); border-inline-start: 3px solid var(--quote-bar); border-radius: 8px; padding: 5px 9px; margin: 6px 0 4px; font-size: 13px; opacity: 0.9; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  select { background: var(--input-bg); border: var(--input-border); color: var(--input-text); border-radius: 12px; padding: 9px 10px; font-size: 14px; font-family: inherit; font-weight: 700; min-height: 44px; }
+  .expire-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .expire-row label { margin: 0; }
+  .storage-meter { margin-top: 12px; background: var(--file-bg); border: var(--file-border); border-radius: 14px; padding: 10px 12px; font-size: 13px; font-weight: 700; }
+  .file { flex-wrap: wrap; }
+  .file-video { flex: 1 1 100%; width: 100%; max-height: 320px; border-radius: 12px; background: #000; margin-top: 6px; }
+  .expire-label { color: var(--accent-strong); font-size: 12px; font-weight: 800; white-space: nowrap; }
+  .msg .deleted-text { opacity: 0.65; font-style: italic; }
+  .msg .edited-label { font-size: 11px; opacity: 0.6; }
   .zip-btn { display: inline-flex; align-items: center; margin-top: 12px; background: var(--zip-bg); color: var(--zip-text); border: var(--zip-border); border-radius: 14px; padding: 12px 18px; min-height: 50px; font-weight: 800; text-decoration: none; box-shadow: var(--zip-shadow); }
   /* ===== Responsive: computer ===== */
   @media (min-width: 900px) {
@@ -309,6 +318,7 @@
     <div class="row">
       <button class="secondary" onclick="copyCode()">انسخ الكود</button>
       <button class="secondary" onclick="copyInvite()">🔗 انسخ لينك الدعوة</button>
+      <button class="secondary" onclick="copyInviteWhats()">💬 انسخ دعوة واتساب</button>
       <button class="secondary" id="soundBtn" onclick="toggleSound()">🔔 التنبيه شغال</button>
       <button class="secondary" onclick="leaveRoom()">اخرج من الغرفة</button>
       <button id="endBtn" class="danger hidden" onclick="endSession()">قفل الجلسة وامسح كل حاجة</button>
@@ -322,15 +332,18 @@
     <div id="chatLog" class="chat-log"><p class="chat-empty">لسه مفيش رسايل خالص — ابعت أول رسالة يا دولي 👋</p></div>
     <p id="typingLine" class="typing-line"></p>
     <div id="replyBar" class="reply-bar hidden"><span id="replyLabel"></span><button type="button" class="secondary" onclick="cancelReply()">إلغاء الرد</button></div>
+    <div class="expire-row"><label>⏰ المسح الذاتي للرسالة:</label><select id="chatExpire"><option value="0">من غير مسح ذاتي</option><option value="60">تتمسح بعد دقيقة</option><option value="600">تتمسح بعد 10 دقايق</option><option value="3600">تتمسح بعد ساعة</option></select></div>
     <div class="row" style="margin-top:10px;"><button id="micBtn" class="mic-btn" onclick="toggleRecord()" title="سجل ريكورد">🎤</button><input id="chatInput" placeholder="اكتب رسالتك..." style="flex:1;"><button onclick="sendMessage()">ابعت ➤</button></div>
     <p id="recHint" class="muted" style="display:none;">🔴 بيسجل دلوقتي... <span id="recTime">0:00</span> — دوس 🎤 تاني عشان تبعت، أو <a href="#" onclick="cancelRecord(); return false;">إلغاء</a></p>
     </div>
     <div class="room-col">
     <label>الملفات</label>
     <p class="muted">📁 أخرك في الملف الواحد: <b class="limit-num">100 ميجا</b> — أي ملف أكبر من كده مش هيترفع (فيديو، صورة، أي حاجة).</p>
+    <div class="expire-row"><label>⏰ المسح الذاتي للملفات:</label><select id="fileExpire"><option value="0">من غير مسح ذاتي</option><option value="60">تتمسح بعد دقيقة</option><option value="600">تتمسح بعد 10 دقايق</option><option value="3600">تتمسح بعد ساعة</option></select></div>
     <div id="drop" class="drop">اسحب الملفات هنا، أو الصق صورة بـ Ctrl+V، أو <button type="button" class="secondary" style="margin:0 6px;" onclick="document.getElementById('fileInput').click()">اختار من موبايلك</button><input id="fileInput" type="file" multiple class="hidden"></div>
     <div id="upProgress" class="up-progress"><span id="upLabel"></span><div class="up-bar"><div id="upFill" class="up-fill"></div></div></div>
-    <a id="zipBtn" class="zip-btn hidden" href="#">📦 نزّل كل الملفات مرة واحدة (ZIP)</a>
+    <div id="storageMeter" class="storage-meter hidden"><span id="storageLabel"></span><div class="up-bar"><div id="storageFill" class="up-fill"></div></div></div>
+    <a id="zipBtn" class="zip-btn hidden" href="#" download target="_blank" rel="noopener">📦 نزّل كل الملفات مرة واحدة (ZIP)</a>
     <div id="fileList"></div>
     </div>
     </div>
@@ -510,7 +523,7 @@ function renderState(d) {
   }
   const log = document.getElementById('chatLog');
   const msgs = d.messages || [];
-  const sig = (d.pinned ? d.pinned.id : '') + '#' + isAdmin + '#' + msgs.map(m => m.id + '|' + (m.text || '') + '|' + (m.replyTo ? m.replyTo.id : '') + '|' + JSON.stringify(m.reactions || {})).join('~');
+  const sig = (d.pinned ? d.pinned.id : '') + '#' + isAdmin + '#' + msgs.map(m => m.id + '|' + (m.text || '') + '|' + (m.replyTo ? m.replyTo.id : '') + '|' + (m.edited ? 'e' : '') + (m.deleted ? 'd' : '') + '|' + (m.expiresAt ? Math.ceil((m.expiresAt - Date.now()) / 10000) : '') + '|' + JSON.stringify(m.reactions || {})).join('~');
   if (log.dataset.sig !== sig) {
     log.dataset.sig = sig;
     log.innerHTML = '';
@@ -522,6 +535,14 @@ function renderState(d) {
       who.appendChild(avatarEl(m.avatar, m.color, m.name));
       const wn = document.createElement('span'); wn.textContent = m.name || 'ضيف'; who.appendChild(wn);
       div.appendChild(who);
+      if (m.deleted) {
+        const dt = document.createElement('span'); dt.className = 'text deleted-text'; dt.textContent = '🚫 الرسالة دي اتمسحت';
+        div.appendChild(dt);
+        const tm0 = document.createElement('span'); tm0.className = 'time'; tm0.textContent = new Date(m.time).toLocaleTimeString('ar-EG', {hour:'2-digit', minute:'2-digit'});
+        div.appendChild(tm0);
+        log.appendChild(div);
+        return;
+      }
       if (m.replyTo) {
         const q = document.createElement('span'); q.className = 'reply-quote';
         q.textContent = '↩️ ' + (m.replyTo.name || 'ضيف') + ': ' + (m.replyTo.text || '');
@@ -538,6 +559,8 @@ function renderState(d) {
       }
       const tm = document.createElement('span'); tm.className = 'time'; tm.textContent = new Date(m.time).toLocaleTimeString('ar-EG', {hour:'2-digit', minute:'2-digit'});
       div.appendChild(tm);
+      if (m.edited) { const el = document.createElement('span'); el.className = 'edited-label'; el.textContent = ' (اتعدلت)'; div.appendChild(el); }
+      if (m.expiresAt) { const xl = document.createElement('span'); xl.className = 'expire-label'; xl.textContent = ' ' + fmtCountdown(m.expiresAt); div.appendChild(xl); }
       // reactions
       const rr = document.createElement('div'); rr.className = 'reactions';
       const reacts = m.reactions || {};
@@ -572,12 +595,34 @@ function renderState(d) {
         pinBtn.onclick = () => pinMessage(m.id);
         rr.appendChild(pinBtn);
       }
+      if (m.userId === userId && m.type === 'text') {
+        const edBtn = document.createElement('button'); edBtn.className = 'react-add'; edBtn.textContent = '✏️';
+        edBtn.title = 'عدّل رسالتك';
+        edBtn.onclick = () => editMessage(m);
+        rr.appendChild(edBtn);
+      }
+      if (m.userId === userId || isAdmin) {
+        const delBtn = document.createElement('button'); delBtn.className = 'react-add'; delBtn.textContent = '🗑️';
+        delBtn.title = 'امسح الرسالة';
+        delBtn.onclick = () => deleteMessage(m);
+        rr.appendChild(delBtn);
+      }
       div.appendChild(rr);
       log.appendChild(div);
     });
     log.scrollTop = log.scrollHeight;
   }
   renderTyping(d); renderPinned(d); checkNotify(d, msgs);
+  const meter = document.getElementById('storageMeter');
+  if (d.storageBytes > 0) {
+    meter.classList.remove('hidden');
+    const cap = (d.maxRoomMB || 500) * 1024 * 1024;
+    const pct = Math.min(100, Math.round(d.storageBytes * 100 / cap));
+    document.getElementById('storageLabel').textContent = '📊 مساحة الغرفة: ' + fmtSize(d.storageBytes) + ' من ' + (d.maxRoomMB || 500) + ' ميجا (' + pct + '%)';
+    const fill = document.getElementById('storageFill');
+    fill.style.width = pct + '%';
+    fill.style.background = pct >= 85 ? '#d90429' : '';
+  } else meter.classList.add('hidden');
   const zipBtn = document.getElementById('zipBtn');
   if (d.files && d.files.length) {
     zipBtn.classList.remove('hidden');
@@ -595,12 +640,20 @@ function renderState(d) {
     const fileUrl = '/api/rooms/' + encodeURIComponent(code) + '/files/' + encodeURIComponent(f.id) + '?password=' + encodeURIComponent(password) + '&userId=' + encodeURIComponent(userId);
     if (f.type && f.type.indexOf('image/') === 0) {
       const img = document.createElement('img');
-      img.className = 'thumb'; img.src = fileUrl; img.alt = f.name; img.loading = 'lazy';
+      img.className = 'thumb'; img.src = fileUrl + '&inline=1'; img.alt = f.name; img.loading = 'lazy';
+      img.style.cursor = 'pointer'; img.title = 'دوس عشان تشوفها كبيرة';
+      img.onclick = () => window.open(fileUrl + '&inline=1', '_blank');
       div.insertBefore(img, div.firstChild);
+    }
+    if (f.expiresAt) {
+      const xl = document.createElement('span'); xl.className = 'expire-label'; xl.textContent = fmtCountdown(f.expiresAt);
+      div.appendChild(xl);
     }
     const a = document.createElement('a');
     a.href = fileUrl;
     a.className = 'dl-btn';
+    a.setAttribute('download', f.name);
+    a.target = '_blank'; a.rel = 'noopener';
     a.textContent = 'نزّل';
     const del = document.createElement('button');
     del.textContent = 'امسح'; del.className = 'danger';
@@ -609,6 +662,12 @@ function renderState(d) {
       poll();
     };
     div.appendChild(a); div.appendChild(del);
+    if (f.type && f.type.indexOf('video/') === 0) {
+      const vid = document.createElement('video');
+      vid.className = 'file-video'; vid.controls = true; vid.preload = 'metadata';
+      vid.src = fileUrl + '&inline=1';
+      div.appendChild(vid);
+    }
     list.appendChild(div);
   });
 }
@@ -619,6 +678,8 @@ async function sendMessage() {
   inp.value = '';
   const body = { text };
   if (replyTarget) body.replyToId = replyTarget.id;
+  const exp = parseInt(document.getElementById('chatExpire').value || '0', 10);
+  if (exp > 0) body.expireSec = exp;
   cancelReply();
   await fetch('/api/rooms/' + encodeURIComponent(code) + '/messages', { method: 'POST', headers: {'Content-Type':'application/json','x-password': password,'x-user-id': userId}, body: JSON.stringify(body) });
   poll();
@@ -670,6 +731,29 @@ function copyCode() { navigator.clipboard.writeText(code).then(() => alert('ال
 function copyInvite() {
   const link = location.origin + '/?room=' + code;
   navigator.clipboard.writeText(link).then(() => alert('لينك الدعوة اتنسخ يا دولي 🔗\nابعته لزمايلك، والباسورد ابعته لوحده.\n' + link));
+}
+function copyInviteWhats() {
+  const link = location.origin + '/?room=' + code;
+  const msg = 'تعالى غرفة "ابعت يا دولي" يا دولي 🔗\nاللينك: ' + link + '\nالكود: ' + code + '\nالباسورد: ' + password;
+  navigator.clipboard.writeText(msg).then(() => alert('رسالة الدعوة اتنسخت يا دولي 💬\nالزقها في واتساب على طول — خد بالك إن فيها الباسورد، ابعتها لزمايلك بس.'));
+}
+function fmtCountdown(expiresAt) {
+  const left = Math.max(0, Math.round((expiresAt - Date.now()) / 1000));
+  if (left < 60) return '⏰ هيتمسح بعد ' + left + ' ثانية';
+  return '⏰ هيتمسح بعد ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') + ' دقيقة';
+}
+async function editMessage(m) {
+  const text = prompt('عدّل رسالتك يا دولي:', m.text || '');
+  if (text === null || !text.trim() || text.trim() === m.text) return;
+  const r = await fetch('/api/rooms/' + encodeURIComponent(code) + '/messages/' + encodeURIComponent(m.id) + '/edit', { method: 'POST', headers: {'Content-Type':'application/json','x-password': password,'x-user-id': userId}, body: JSON.stringify({ text: text.trim() }) });
+  if (!r.ok) { const d = await r.json().catch(() => ({})); alert(d.error || 'معرفتش أعدل الرسالة'); }
+  poll();
+}
+async function deleteMessage(m) {
+  if (!confirm('متأكد يا دولي؟ الرسالة هتتمسح من عند الكل.')) return;
+  const r = await fetch('/api/rooms/' + encodeURIComponent(code) + '/messages/' + encodeURIComponent(m.id) + '/delete', { method: 'POST', headers: {'x-password': password,'x-user-id': userId} });
+  if (!r.ok) { const d = await r.json().catch(() => ({})); alert(d.error || 'معرفتش أمسح الرسالة'); }
+  poll();
 }
 // ---- Sound notification for new messages/files while the page is not focused ----
 let soundOn = true;
@@ -772,6 +856,8 @@ function uploadOne(f) {
     xhr.setRequestHeader('x-user-id', userId);
     xhr.setRequestHeader('x-file-name', encodeURIComponent(f.name));
     xhr.setRequestHeader('x-file-type', f.type || 'application/octet-stream');
+    const fexp = parseInt(document.getElementById('fileExpire').value || '0', 10);
+    if (fexp > 0) xhr.setRequestHeader('x-expire-sec', String(fexp));
     xhr.upload.onprogress = (e) => {
       if (!e.lengthComputable) return;
       const pct = Math.round(e.loaded * 100 / e.total);
