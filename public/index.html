@@ -362,9 +362,6 @@
   @keyframes msgIn { from { opacity: 0; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: none; } }
   .msg { animation: msgIn 0.25s ease; }
   @keyframes floatPlane { 0% { transform: translate(0,0) rotate(0deg); opacity: 0; } 10% { opacity: 0.5; } 90% { opacity: 0.5; } 100% { transform: translate(60vw,-46vh) rotate(18deg); opacity: 0; } }
-  .plane { position: fixed; bottom: 6vh; inset-inline-start: 2vw; font-size: 26px; pointer-events: none; z-index: 0; animation: floatPlane 14s linear infinite; }
-  .plane.p2 { animation-delay: 5s; font-size: 18px; bottom: 14vh; }
-  .plane.p3 { animation-delay: 9.5s; font-size: 21px; bottom: 2vh; }
   button { transition: transform 0.08s ease, filter 0.15s ease; }
   button:hover { filter: brightness(1.06); }
   button:active { transform: scale(0.96); }
@@ -411,7 +408,7 @@
 </style>
 </head>
 <body data-theme="poster">
-<div class="plane">✈️</div><div class="plane p2">✈️</div><div class="plane p3">✈️</div>
+
 <div class="wrap">
   <div class="shaabi-strip"></div>
   <h1><img class="title-icon" src="/public/favicon.svg" alt=""> ابعت يا دولي</h1>
