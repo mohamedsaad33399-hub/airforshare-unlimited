@@ -349,6 +349,24 @@
   .file-pdf { flex: 1 1 100%; width: 100%; height: 420px; border: none; border-radius: 12px; background: #fff; margin-top: 6px; }
   .search-input { width: 100%; margin-top: 8px; }
   .kick-btn { background: none; border: none; cursor: pointer; font-size: 14px; padding: 2px 4px; min-height: 0; }
+  .file-audio { flex: 1 1 100%; width: 100%; margin-top: 6px; }
+  .msg .text a { color: inherit; font-weight: 800; text-decoration: underline; word-break: break-all; }
+  .conn-banner { position: sticky; top: 8px; z-index: 40; background: #d90429; color: #fff; font-weight: 800; text-align: center; border-radius: 12px; padding: 10px; margin-bottom: 10px; }
+  .lightbox { position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,0.92); display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 12px; }
+  .lightbox img { max-width: 94vw; max-height: 80vh; border-radius: 14px; box-shadow: 0 20px 60px rgba(0,0,0,0.6); }
+  .lightbox .lb-row { display: flex; gap: 10px; align-items: center; color: #fff; font-weight: 800; }
+  .lightbox button { background: rgba(255,255,255,0.14); color: #fff; border: 1px solid rgba(255,255,255,0.4); border-radius: 12px; padding: 10px 18px; font-size: 18px; cursor: pointer; }
+  @keyframes msgIn { from { opacity: 0; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: none; } }
+  .msg { animation: msgIn 0.25s ease; }
+  @keyframes floatPlane { 0% { transform: translate(0,0) rotate(0deg); opacity: 0; } 10% { opacity: 0.5; } 90% { opacity: 0.5; } 100% { transform: translate(60vw,-46vh) rotate(18deg); opacity: 0; } }
+  .plane { position: fixed; bottom: 6vh; inset-inline-start: 2vw; font-size: 26px; pointer-events: none; z-index: 0; animation: floatPlane 14s linear infinite; }
+  .plane.p2 { animation-delay: 5s; font-size: 18px; bottom: 14vh; }
+  .plane.p3 { animation-delay: 9.5s; font-size: 21px; bottom: 2vh; }
+  button { transition: transform 0.08s ease, filter 0.15s ease; }
+  button:hover { filter: brightness(1.06); }
+  button:active { transform: scale(0.96); }
+  .chat-log { scroll-behavior: smooth; }
+  .greet { text-align: center; font-weight: 800; color: var(--muted); margin: 2px auto 0; max-width: 760px; }
   .expire-label { color: var(--accent-strong); font-size: 12px; font-weight: 800; white-space: nowrap; }
   .msg .deleted-text { opacity: 0.65; font-style: italic; }
   .msg .edited-label { font-size: 11px; opacity: 0.6; }
@@ -378,10 +396,12 @@
 </style>
 </head>
 <body data-theme="poster">
+<div class="plane">✈️</div><div class="plane p2">✈️</div><div class="plane p3">✈️</div>
 <div class="wrap">
   <div class="shaabi-strip"></div>
   <h1><img class="title-icon" src="/public/favicon.svg" alt=""> ابعت يا دولي</h1>
   <div class="meme"><span>🙏 يارب صبحنا وربحنا وبين عبادك ما تفضحنا</span></div>
+  <p class="greet" id="greetLine"></p>
   <p class="sub">ابعت كلام أو ملفات لزمايلك في الشغل من أي موبايل — من غير أي حدود على عدد الملفات. الغرفة دي خاصة: اللي معاه الكود والباسورد بس هو اللي يعرف يدخل.</p>
   <p class="shaabi-tag">☕ من قلب الشارع المصري — ابعتها وخلاص، يا دولي</p>
   <div class="chips"><span>🔒 غرف خاصة بالكود والباسورد</span><span>📁 ملفات لحد 100 ميجا</span><span>🎙️ شات وريكوردات وريأكتات</span><span>🧹 كل حاجة بتتمسح بعد الجلسة</span></div>
@@ -410,7 +430,7 @@
       <label>اسم الغرفة</label>
       <input id="roomName" placeholder="مثال: غرفة المخزن">
       <label>باسورد الغرفة (ابعته لزمايلك مع الكود)</label>
-      <input id="createPass" type="password" placeholder="4 حروف أقل حاجة">
+      <div class="row"><input id="createPass" type="password" placeholder="4 حروف أقل حاجة" style="flex:1;"><button type="button" class="secondary" onclick="genPassword()" title="اقترح باسورد قوي">🎲 باسورد قوي</button></div>
       <label>أكّد الباسورد</label>
       <input id="createPass2" type="password" placeholder="اكتبها تاني">
       <div class="row"><button onclick="createRoom()">اعمل الغرفة وادخل</button></div>
@@ -432,6 +452,7 @@
 
   <!-- Room -->
   <div id="room" class="card hidden">
+    <div id="connBanner" class="conn-banner hidden">📶 الاتصال مقطوع يا دولي — بنحاول نوصل تاني...</div>
     <h2 id="roomTitle" style="margin:0 0 4px;"></h2><span id="adminBadge" class="admin-badge hidden">👑 أنت مسؤول الغرفة</span>
     <p class="muted">ابعت الكود والباسورد لزمايلك بس — متنشرهومش في أي حتة عامة.</p>
     <div id="pendingBox" class="pending-box hidden"><b>🔔 ناس مستنية تدخل، وافق أو ارفض:</b><div id="pendingList"></div></div>
@@ -543,6 +564,7 @@ async function createRoom() {
     if (!r.ok) { err.textContent = d.error || 'حصلت مشكلة'; return; }
     isAdmin = !!d.isAdmin;
     enterRoom(d.code, p1, d.userId, name);
+    confetti();
   } catch (e) { err.textContent = 'مش عارف أوصل للسيرفر'; }
 }
 async function joinRoom() {
@@ -595,9 +617,19 @@ function enterRoom(c, p, uid, name) {
   lastText = ''; lastMsgCount = null; lastFileCount = null; unreadCount = 0;
   cancelReply(); soundLabel();
   pollTimer = setInterval(poll, 3000);
+  connectEvents();
   poll();
 }
-let lastState = null, kickedOut = false;
+let evtSource = null, evtDebounce = null;
+function connectEvents() {
+  try {
+    if (evtSource) evtSource.close();
+    evtSource = new EventSource('/api/rooms/' + encodeURIComponent(code) + '/events?password=' + encodeURIComponent(password) + '&userId=' + encodeURIComponent(userId));
+    evtSource.onmessage = () => { clearTimeout(evtDebounce); evtDebounce = setTimeout(poll, 120); };
+    evtSource.onerror = () => {};
+  } catch (e) {}
+}
+let lastState = null, kickedOut = false, pollFails = 0;
 function rerender() { if (lastState) renderState(lastState); }
 async function poll() {
   if (!code || kickedOut) return;
@@ -610,8 +642,13 @@ async function poll() {
       return;
     }
     lastState = d;
+    pollFails = 0;
+    document.getElementById('connBanner').classList.add('hidden');
     renderState(d);
-  } catch (e) {}
+  } catch (e) {
+    pollFails++;
+    if (pollFails >= 2) document.getElementById('connBanner').classList.remove('hidden');
+  }
 }
 function renderState(d) {
   if (typeof d.isAdmin === 'boolean') {
@@ -696,7 +733,8 @@ function renderState(d) {
         au.src = '/api/rooms/' + encodeURIComponent(code) + '/voice/' + encodeURIComponent(m.voiceId) + '?password=' + encodeURIComponent(password) + '&userId=' + encodeURIComponent(userId);
         div.appendChild(vl); div.appendChild(au);
       } else {
-        const tx = document.createElement('span'); tx.className = 'text'; tx.textContent = m.text;
+        const tx = document.createElement('span'); tx.className = 'text';
+        linkify(tx, m.text || '');
         div.appendChild(tx);
       }
       const tm = document.createElement('span'); tm.className = 'time'; tm.textContent = new Date(m.time).toLocaleTimeString('ar-EG', {hour:'2-digit', minute:'2-digit'});
@@ -736,6 +774,12 @@ function renderState(d) {
         pinBtn.title = 'ثبت الرسالة دي فوق الشات';
         pinBtn.onclick = () => pinMessage(m.id);
         rr.appendChild(pinBtn);
+      }
+      if (m.type === 'text' && m.text) {
+        const cpBtn = document.createElement('button'); cpBtn.className = 'react-add'; cpBtn.textContent = '📋';
+        cpBtn.title = 'انسخ نص الرسالة';
+        cpBtn.onclick = () => { navigator.clipboard.writeText(m.text).then(() => { cpBtn.textContent = '✅'; setTimeout(() => cpBtn.textContent = '📋', 1200); }); };
+        rr.appendChild(cpBtn);
       }
       if (m.userId === userId && m.type === 'text') {
         const edBtn = document.createElement('button'); edBtn.className = 'react-add'; edBtn.textContent = '✏️';
@@ -787,7 +831,7 @@ function renderState(d) {
       const img = document.createElement('img');
       img.className = 'thumb'; img.src = fileUrl + '&inline=1'; img.alt = f.name; img.loading = 'lazy';
       img.style.cursor = 'pointer'; img.title = 'دوس عشان تشوفها كبيرة';
-      img.onclick = () => window.open(fileUrl + '&inline=1', '_blank');
+      img.onclick = () => lbOpen(f.id);
       div.insertBefore(img, div.firstChild);
     }
     if (f.expiresAt) {
@@ -812,6 +856,12 @@ function renderState(d) {
       vid.className = 'file-video'; vid.controls = true; vid.preload = 'metadata';
       vid.src = fileUrl + '&inline=1';
       div.appendChild(vid);
+    }
+    if (f.type && f.type.indexOf('audio/') === 0) {
+      const au = document.createElement('audio');
+      au.className = 'file-audio'; au.controls = true; au.preload = 'metadata';
+      au.src = fileUrl + '&inline=1';
+      div.appendChild(au);
     }
     if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) {
       const fr = document.createElement('iframe');
@@ -903,6 +953,69 @@ async function toggleLock() {
   const r = await fetch('/api/rooms/' + encodeURIComponent(code) + '/lock', { method: 'POST', headers: {'Content-Type':'application/json','x-password': password,'x-user-id': userId}, body: JSON.stringify({ locked: !roomLocked }) });
   if (!r.ok) { const d = await r.json().catch(() => ({})); alert(d.error || 'معرفتش أغير قفل الباب'); }
   poll();
+}
+function linkify(el, text) {
+  const parts = String(text).split(/(https?:\/\/[^\s]+)/g);
+  parts.forEach(part => {
+    if (/^https?:\/\//.test(part)) {
+      const a = document.createElement('a');
+      a.href = part; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = part;
+      el.appendChild(a);
+    } else if (part) el.appendChild(document.createTextNode(part));
+  });
+}
+let lbList = [], lbIdx = 0;
+function lbOpen(fileId) {
+  const files = (lastState && lastState.files) || [];
+  lbList = files.filter(f => f.type && f.type.indexOf('image/') === 0);
+  lbIdx = Math.max(0, lbList.findIndex(f => f.id === fileId));
+  lbShow();
+  document.getElementById('lightbox').classList.remove('hidden');
+}
+function lbShow() {
+  const f = lbList[lbIdx]; if (!f) return;
+  document.getElementById('lbImg').src = '/api/rooms/' + encodeURIComponent(code) + '/files/' + encodeURIComponent(f.id) + '?password=' + encodeURIComponent(password) + '&userId=' + encodeURIComponent(userId) + '&inline=1';
+  document.getElementById('lbCount').textContent = (lbIdx + 1) + ' / ' + lbList.length + ' — ' + f.name;
+}
+function lbNav(dir) { if (!lbList.length) return; lbIdx = (lbIdx + dir + lbList.length) % lbList.length; lbShow(); }
+function lbClose() { document.getElementById('lightbox').classList.add('hidden'); document.getElementById('lbImg').src = ''; }
+document.addEventListener('keydown', (e) => {
+  if (document.getElementById('lightbox').classList.contains('hidden')) return;
+  if (e.key === 'Escape') lbClose();
+  if (e.key === 'ArrowLeft') lbNav(1);
+  if (e.key === 'ArrowRight') lbNav(-1);
+});
+let lbTouchX = null;
+document.getElementById('lightbox').addEventListener('touchstart', (e) => { lbTouchX = e.touches[0].clientX; });
+document.getElementById('lightbox').addEventListener('touchend', (e) => {
+  if (lbTouchX === null) return;
+  const dx = e.changedTouches[0].clientX - lbTouchX;
+  if (Math.abs(dx) > 50) lbNav(dx < 0 ? 1 : -1);
+  lbTouchX = null;
+});
+document.getElementById('lightbox').addEventListener('click', (e) => { if (e.target.id === 'lightbox') lbClose(); });
+function genPassword() {
+  const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  let pw = '';
+  const arr = new Uint32Array(10); crypto.getRandomValues(arr);
+  arr.forEach(n => pw += chars[n % chars.length]);
+  const p1 = document.getElementById('createPass'), p2 = document.getElementById('createPass2');
+  p1.value = pw; p2.value = pw; p1.type = 'text'; p2.type = 'text';
+  navigator.clipboard.writeText(pw).catch(() => {});
+  alert('🎲 الباسورد القوي جاهز واتنسخ: ' + pw + '\nابعته لزمايلك مع كود الغرفة.');
+}
+function confetti() {
+  const colors = ['#f2542d', '#0e9594', '#f7b731', '#ec4899', '#38bdf8'];
+  for (let i = 0; i < 70; i++) {
+    const d = document.createElement('div');
+    const size = 6 + Math.random() * 7;
+    d.style.cssText = 'position:fixed;top:-14px;z-index:120;pointer-events:none;border-radius:2px;width:' + size + 'px;height:' + (size * 0.5) + 'px;background:' + colors[i % colors.length] + ';inset-inline-start:' + (Math.random() * 100) + 'vw;';
+    document.body.appendChild(d);
+    d.animate([
+      { transform: 'translateY(0) rotate(0deg)', opacity: 1 },
+      { transform: 'translateY(105vh) rotate(' + (540 + Math.random() * 540) + 'deg)', opacity: 0.85 }
+    ], { duration: 1900 + Math.random() * 1400, easing: 'cubic-bezier(.2,.7,.4,1)' }).onfinish = () => d.remove();
+  }
 }
 async function editMessage(m) {
   const text = prompt('عدّل رسالتك يا دولي:', m.text || '');
@@ -1102,9 +1215,20 @@ try {
 } catch (e) {}
 if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/sw.js').catch(() => {}); }
 soundLabel();
+(function () {
+  const h = new Date().getHours();
+  const g = h < 5 ? '🌙 سهران يا دولي؟' : h < 12 ? '☀️ صباح الفل يا دولي' : h < 18 ? '🌤️ نهارك سعيد يا دولي' : '🌙 مساء الفل يا دولي';
+  document.getElementById('greetLine').textContent = g + ' — يلا ابعت يا دولي ✈️';
+})();
+window.addEventListener('offline', () => { const b = document.getElementById('connBanner'); if (b && code) b.classList.remove('hidden'); });
+window.addEventListener('online', () => { poll(); });
 window.addEventListener('beforeunload', () => {
   if (code && userId) navigator.sendBeacon('/api/rooms/' + encodeURIComponent(code) + '/leave?password=' + encodeURIComponent(password), JSON.stringify({ userId }));
 });
 </script>
+<div id="lightbox" class="lightbox hidden">
+  <img id="lbImg" alt="صورة من الغرفة">
+  <div class="lb-row"><button onclick="lbNav(1)">◀</button><span id="lbCount"></span><button onclick="lbNav(-1)">▶</button><button onclick="lbClose()">✖ اقفل</button></div>
+</div>
 </body>
 </html>
