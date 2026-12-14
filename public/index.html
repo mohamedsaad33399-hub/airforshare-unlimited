@@ -44,6 +44,10 @@
   .drop { border: 2px dashed rgba(251,191,36,0.7); border-radius: 16px; padding: 28px 16px; text-align: center; color: rgba(255,255,255,0.85); margin-top: 12px; background: rgba(255,255,255,0.08); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
   .drop.over { border-color: #facc15; color: #fff; background: rgba(251,191,36,0.18); box-shadow: 0 0 24px rgba(251,191,36,0.35); }
   .file { display: flex; align-items: center; gap: 10px; background: rgba(15,23,42,0.45); border: 1px solid rgba(255,255,255,0.20); border-radius: 12px; padding: 10px 12px; margin-top: 8px; }
+  .up-progress { display: none; margin-top: 10px; background: rgba(15,23,42,0.45); border: 1px solid rgba(255,255,255,0.20); border-radius: 12px; padding: 10px 12px; }
+  .up-bar { height: 10px; border-radius: 6px; background: rgba(255,255,255,0.15); overflow: hidden; margin-top: 6px; }
+  .up-fill { height: 100%; width: 0%; border-radius: 6px; background: linear-gradient(90deg,#f59e0b,#ef4444); transition: width .2s; }
+  .file img.thumb { width: 52px; height: 52px; object-fit: cover; border-radius: 10px; border: 1px solid rgba(255,255,255,0.25); flex: none; }
   .file .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .file .size { color: rgba(255,255,255,0.70); font-size: 13px; white-space: nowrap; }
   .file a, .file button { margin: 0; padding: 8px 12px; font-size: 14px; text-decoration: none; }
@@ -192,7 +196,8 @@
     <p id="recHint" class="muted" style="display:none;">🔴 بيسجل دلوقتي... <span id="recTime">0:00</span> — دوس 🎤 تاني عشان تبعت، أو <a href="#" onclick="cancelRecord(); return false;">إلغاء</a></p>
     <label>الملفات</label>
     <p class="muted">📁 أخرك في الملف الواحد: <b style="color:#fde68a;">100 ميجا</b> — أي ملف أكبر من كده مش هيترفع (فيديو، صورة، أي حاجة).</p>
-    <div id="drop" class="drop">اسحب الملفات هنا أو <button type="button" class="secondary" style="margin:0 6px;" onclick="document.getElementById('fileInput').click()">اختار من موبايلك</button><input id="fileInput" type="file" multiple class="hidden"></div>
+    <div id="drop" class="drop">اسحب الملفات هنا، أو الصق صورة بـ Ctrl+V، أو <button type="button" class="secondary" style="margin:0 6px;" onclick="document.getElementById('fileInput').click()">اختار من موبايلك</button><input id="fileInput" type="file" multiple class="hidden"></div>
+    <div id="upProgress" class="up-progress"><span id="upLabel"></span><div class="up-bar"><div id="upFill" class="up-fill"></div></div></div>
     <div id="fileList"></div>
     <p id="roomErr" class="err"></p>
   </div>
@@ -423,14 +428,20 @@ function renderState(d) {
     div.innerHTML = '<span class="name"></span><span class="size"></span>';
     div.querySelector('.name').textContent = (f.uploadedByAvatar ? f.uploadedByAvatar + ' ' : '') + f.name + ' — ' + (f.uploadedBy || 'ضيف');
     div.querySelector('.size').textContent = fmtSize(f.size);
+    const fileUrl = '/api/rooms/' + encodeURIComponent(code) + '/files/' + encodeURIComponent(f.id) + '?password=' + encodeURIComponent(password) + '&userId=' + encodeURIComponent(userId);
+    if (f.type && f.type.indexOf('image/') === 0) {
+      const img = document.createElement('img');
+      img.className = 'thumb'; img.src = fileUrl; img.alt = f.name; img.loading = 'lazy';
+      div.insertBefore(img, div.firstChild);
+    }
     const a = document.createElement('a');
-    a.href = '/api/rooms/' + encodeURIComponent(code) + '/files/' + encodeURIComponent(f.id) + '?password=' + encodeURIComponent(password);
+    a.href = fileUrl;
     a.textContent = 'نزّل';
     a.style.cssText = 'background:#2563eb;color:#fff;border-radius:10px;padding:8px 12px;';
     const del = document.createElement('button');
     del.textContent = 'امسح'; del.className = 'danger';
     del.onclick = async () => {
-      await fetch('/api/rooms/' + encodeURIComponent(code) + '/files/' + encodeURIComponent(f.id), { method: 'DELETE', headers: {'x-password': password} });
+      await fetch('/api/rooms/' + encodeURIComponent(code) + '/files/' + encodeURIComponent(f.id), { method: 'DELETE', headers: {'x-password': password, 'x-user-id': userId} });
       poll();
     };
     div.appendChild(a); div.appendChild(del);
@@ -489,18 +500,50 @@ function cancelRecord() {
   const btn = document.getElementById('micBtn'); btn.classList.remove('recording'); btn.textContent = '🎤';
 }
 function copyCode() { navigator.clipboard.writeText(code).then(() => alert('الكود اتنسخ: ' + code)); }
+function uploadOne(f) {
+  return new Promise((resolve) => {
+    const box = document.getElementById('upProgress');
+    const label = document.getElementById('upLabel');
+    const fill = document.getElementById('upFill');
+    box.style.display = 'block';
+    fill.style.width = '0%';
+    label.textContent = '⏳ بيرفع ' + f.name + ' (' + fmtSize(f.size) + ') — 0%';
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/rooms/' + encodeURIComponent(code) + '/files');
+    xhr.setRequestHeader('x-password', password);
+    xhr.setRequestHeader('x-user-id', userId);
+    xhr.setRequestHeader('x-file-name', encodeURIComponent(f.name));
+    xhr.setRequestHeader('x-file-type', f.type || 'application/octet-stream');
+    xhr.upload.onprogress = (e) => {
+      if (!e.lengthComputable) return;
+      const pct = Math.round(e.loaded * 100 / e.total);
+      fill.style.width = pct + '%';
+      label.textContent = '⏳ بيرفع ' + f.name + ' (' + fmtSize(f.size) + ') — ' + pct + '%';
+    };
+    xhr.onload = () => {
+      let d = {};
+      try { d = JSON.parse(xhr.responseText || '{}'); } catch (e) {}
+      if (xhr.status >= 200 && xhr.status < 300) label.textContent = '✅ ' + f.name + ' اترفع خلاص';
+      else { label.textContent = '❌ معرفتش أرفع ' + f.name; alert(d.error || ('معرفتش أرفع ' + f.name)); }
+      resolve();
+    };
+    xhr.onerror = () => { label.textContent = '❌ النت قطع وأنا برفع ' + f.name; alert('النت قطع وأنا برفع ' + f.name + ' — جرب تاني يا دولي'); resolve(); };
+    xhr.send(f);
+  });
+}
 async function uploadFiles(files) {
-  if (!files.length || uploading) return;
+  files = Array.from(files || []);
+  if (!files.length) return;
+  if (uploading) { alert('استنى يا دولي، في ملف بيترفع دلوقتي — أول ما يخلص ارفع اللي بعده'); return; }
   uploading = true;
   for (const f of files) {
-    try {
-      const r = await fetch('/api/rooms/' + encodeURIComponent(code) + '/files', { method: 'POST', headers: {'x-password': password, 'x-user-id': userId, 'x-file-name': encodeURIComponent(f.name), 'x-file-type': f.type || 'application/octet-stream'}, body: f });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) alert(d.error || 'معرفتش أرفع ' + f.name);
-    } catch (e) { alert('معرفتش أرفع ' + f.name); }
+    if (f.size > 100 * 1024 * 1024) { alert('الملف ' + f.name + ' أكبر من 100 ميجا (' + fmtSize(f.size) + ') — مش هيترفع يا دولي'); continue; }
+    await uploadOne(f);
+    poll();
   }
   uploading = false;
   document.getElementById('fileInput').value = '';
+  setTimeout(() => { document.getElementById('upProgress').style.display = 'none'; }, 4000);
   poll();
 }
 const drop = document.getElementById('drop');
@@ -508,17 +551,23 @@ drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add(
 drop.addEventListener('dragleave', () => drop.classList.remove('over'));
 drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); uploadFiles(e.dataTransfer.files); });
 document.getElementById('fileInput').addEventListener('change', e => uploadFiles(e.target.files));
+document.addEventListener('paste', e => {
+  if (!code || !userId) return;
+  const items = (e.clipboardData && e.clipboardData.files) || [];
+  if (items.length) { e.preventDefault(); uploadFiles(items); }
+});
 async function leaveRoom() {
   try { await fetch('/api/rooms/' + encodeURIComponent(code) + '/leave', { method: 'POST', headers: {'Content-Type':'application/json', 'x-password': password}, body: JSON.stringify({ userId }) }); } catch (e) {}
   clearInterval(pollTimer); location.reload();
 }
 async function endSession() {
   if (!confirm('متأكد يا دولي؟ الجلسة هتتقفل والغرفة والكلام وكل الملفات هتتمسح خالص من السيرفر، ومحدش هيعرف يرجعهم.')) return;
-  await fetch('/api/rooms/' + encodeURIComponent(code) + '/end', { method: 'POST', headers: {'x-password': password} });
+  const r = await fetch('/api/rooms/' + encodeURIComponent(code) + '/end', { method: 'POST', headers: {'x-password': password, 'x-user-id': userId} });
+  if (!r.ok) { const d = await r.json().catch(() => ({})); alert(d.error || 'معرفتش أقفل الجلسة — جرب تاني يا دولي'); return; }
   clearInterval(pollTimer); alert('الجلسة خلصت وكل حاجة اتمسحت خلاص.'); location.reload();
 }
 window.addEventListener('beforeunload', () => {
-  if (code && userId) navigator.sendBeacon('/api/rooms/' + encodeURIComponent(code) + '/leave', JSON.stringify({ userId }));
+  if (code && userId) navigator.sendBeacon('/api/rooms/' + encodeURIComponent(code) + '/leave?password=' + encodeURIComponent(password), JSON.stringify({ userId }));
 });
 </script>
 </body>
