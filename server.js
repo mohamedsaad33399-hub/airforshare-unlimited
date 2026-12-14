@@ -89,18 +89,21 @@ function roomPublic(room, userId) {
     text: room.text,
     textUpdatedAt: room.textUpdatedAt,
     usersOnline: online.length,
-    users: online.map(([uid, u]) => ({ memberId: u.memberId || '', name: u.name || 'ضيف', isAdmin: isAdminOf(room, uid), isCreator: uid === room.adminUserId, avatar: u.avatar || '', color: u.color || avatarColor(u.name), seenUpTo: u.seenUpTo || 0, isMe: uid === userId })),
+    users: online.map(([uid, u]) => ({ memberId: u.memberId || '', name: u.name || 'ضيف', isAdmin: isAdminOf(room, uid), isCreator: uid === room.adminUserId, avatar: u.avatar || '', color: u.color || avatarColor(u.name), seenUpTo: u.seenUpTo || 0, isMe: uid === userId, role: u.role || 'member' })),
     locked: !!room.locked,
     isCreator: !!userId && userId === room.adminUserId,
     graceEndsAt: room.adminLeftAt ? room.adminLeftAt + ADMIN_GRACE_MS : null,
     expiresAt: room.expiresAt || null,
+    myRole: (room.users.get(userId) || {}).role || 'member',
+    pinnedFileId: room.pinnedFileId || null,
+    textUpdatedBy: room.textUpdatedBy || '',
     messages: (room.messages || []).filter(mm => !mm.expiresAt || mm.expiresAt > Date.now()),
     storageBytes: roomStorageBytes(room),
     maxRoomMB: MAX_ROOM_MB,
     typing: [...(room.typing || new Map()).entries()].filter(([uid, t]) => uid !== userId && t.until > Date.now()).map(([, t]) => ({ name: t.name, avatar: t.avatar || '' })),
     pinned: room.pinnedMessageId ? (room.messages.find(mm => mm.id === room.pinnedMessageId) || null) : null,
     isAdmin,
-    pending: isAdmin ? [...room.pending.values()].filter(p => p.status === 'pending').map(p => ({ requestId: p.requestId, name: p.name, avatar: p.avatar || '', color: avatarColor(p.name), createdAt: p.createdAt })) : [],
+    pending: isAdmin ? [...room.pending.values()].filter(p => p.status === 'pending').map(p => ({ requestId: p.requestId, name: p.name, avatar: p.avatar || '', color: avatarColor(p.name), createdAt: p.createdAt, role: p.role || 'member' })) : [],
     files: [...room.files.values()].filter(f => !f.expiresAt || f.expiresAt > Date.now()).map(f => ({
       id: f.id, name: f.name, type: f.type, size: f.size, uploadedAt: f.uploadedAt, expiresAt: f.expiresAt || null, uploadedBy: f.uploadedBy || 'ضيف', uploadedByAvatar: f.uploadedByAvatar || '', uploadedByColor: f.uploadedByColor || avatarColor(f.uploadedBy),
     })),
@@ -110,7 +113,7 @@ function touch(room, userId, silent) {
   room.lastActivity = Date.now();
   if (isAdminOf(room, userId)) room.adminLeftAt = null;
   if (!silent) notifyRoom(room);
-  if (userId && room.users.has(userId)) { const prev = room.users.get(userId); room.users.set(userId, { lastSeen: Date.now(), name: prev.name || 'ضيف', avatar: prev.avatar || '', color: prev.color || avatarColor(prev.name), memberId: prev.memberId || crypto.randomUUID().slice(0, 8), seenUpTo: prev.seenUpTo || 0 }); }
+  if (userId && room.users.has(userId)) { const prev = room.users.get(userId); room.users.set(userId, { lastSeen: Date.now(), name: prev.name || 'ضيف', avatar: prev.avatar || '', color: prev.color || avatarColor(prev.name), memberId: prev.memberId || crypto.randomUUID().slice(0, 8), seenUpTo: prev.seenUpTo || 0, role: prev.role || 'member' }); }
 }
 // Avatar color: deterministic per name, from a fixed palette
 const AVATAR_COLORS = ['#ef4444','#f97316','#f59e0b','#84cc16','#22c55e','#14b8a6','#06b6d4','#3b82f6','#8b5cf6','#ec4899','#f43f5e','#78716c'];
@@ -280,9 +283,14 @@ const server = http.createServer(async (req, res) => {
       const salt = crypto.randomBytes(16).toString('hex');
       const userId = crypto.randomUUID();
       const ttlMin = [60, 180, 360].includes(parseInt(body.ttlMin, 10)) ? parseInt(body.ttlMin, 10) : 0;
+      const viewerPassword = String(body.viewerPassword || '');
+      if (viewerPassword && viewerPassword.length < 4) return sendJson(res, 400, { error: 'باسورد المشاهدة لازم يكون 4 حروف أقل حاجة' });
+      if (viewerPassword && viewerPassword === password) return sendJson(res, 400, { error: 'باسورد المشاهدة لازم يختلف عن باسورد الغرفة' });
       rooms.set(code, {
         code, name, salt, passwordHash: hashPassword(password, salt),
         expiresAt: ttlMin ? Date.now() + ttlMin * 60000 : null,
+        viewerPasswordHash: viewerPassword ? hashPassword(viewerPassword, salt) : null,
+        pinnedFileId: null, textUpdatedBy: '',
         text: '', textUpdatedAt: null, files: new Map(), messages: [], voices: new Map(),
         users: new Map([[userId, { lastSeen: Date.now(), name: userName, avatar: userAvatar, color: avatarColor(userName), memberId: crypto.randomUUID().slice(0, 8) }]]),
         locked: false,
@@ -302,21 +310,24 @@ const server = http.createServer(async (req, res) => {
     if (!room) return sendJson(res, 404, { error: 'الغرفة مش موجودة أو اتمسحت' });
 
     const password = req.headers['x-password'] || url.searchParams.get('password') || '';
-    const authed = password && hashPassword(String(password), room.salt) === room.passwordHash;
+    const pwHash = password ? hashPassword(String(password), room.salt) : '';
+    const authed = password && (pwHash === room.passwordHash || (room.viewerPasswordHash && pwHash === room.viewerPasswordHash));
     const userId = req.headers['x-user-id'] || url.searchParams.get('userId') || '';
 
     // Join (POST) — creates an approval request; the admin must accept it
     if (req.method === 'POST' && sub === 'join') {
       const body = await readJson(req).catch(() => ({}));
       const pw = String(body.password || '');
-      if (!pw || hashPassword(pw, room.salt) !== room.passwordHash) {
+      const joinHash = pw ? hashPassword(pw, room.salt) : '';
+      const role = joinHash === room.passwordHash ? 'member' : (room.viewerPasswordHash && joinHash === room.viewerPasswordHash ? 'viewer' : null);
+      if (!role) {
         return sendJson(res, 401, { error: 'الباسورد غلط' });
       }
       if (room.locked) return sendJson(res, 403, { error: 'الغرفة مقفولة من المسؤول دلوقتي 🔐 — استنى لما يفتحها' });
       const newUserId = crypto.randomUUID();
       const requestId = crypto.randomUUID();
       const name = String(body.name || 'ضيف').slice(0, 40) || 'ضيف';
-      room.pending.set(requestId, { requestId, userId: newUserId, name, avatar: cleanAvatar(body.avatar), status: 'pending', createdAt: Date.now() });
+      room.pending.set(requestId, { requestId, userId: newUserId, name, avatar: cleanAvatar(body.avatar), status: 'pending', createdAt: Date.now(), role });
       room.lastActivity = Date.now();
       notifyRoom(room);
       return sendJson(res, 200, { pending: true, requestId, userId: newUserId });
@@ -335,6 +346,10 @@ const server = http.createServer(async (req, res) => {
     // And membership: pending joiners (not yet approved by the admin) get nothing
     if (!room.users.has(userId) && sub !== 'leave') {
       return sendJson(res, 401, { error: 'مستني موافقة مسؤول الغرفة' });
+    }
+    const myRole = (room.users.get(userId) || {}).role || 'member';
+    if (myRole === 'viewer' && req.method !== 'GET' && !['seen', 'leave', 'profile'].includes(sub)) {
+      return sendJson(res, 403, { error: 'انت في وضع المشاهدة بس يا دولي 👀' });
     }
 
     // Poll state + heartbeat
@@ -363,7 +378,7 @@ const server = http.createServer(async (req, res) => {
       if (!p) return sendJson(res, 404, { error: 'الطلب مش موجود' });
       if (action === 'approve') {
         p.status = 'approved';
-        room.users.set(p.userId, { lastSeen: Date.now(), name: p.name || 'ضيف', avatar: p.avatar || '', color: avatarColor(p.name), memberId: crypto.randomUUID().slice(0, 8) });
+        room.users.set(p.userId, { lastSeen: Date.now(), name: p.name || 'ضيف', avatar: p.avatar || '', color: avatarColor(p.name), memberId: crypto.randomUUID().slice(0, 8), role: p.role || 'member' });
         room.lastActivity = Date.now();
         notifyRoom(room);
         return sendJson(res, 200, { ok: true, approved: true });
@@ -508,6 +523,15 @@ const server = http.createServer(async (req, res) => {
       touch(room, userId);
       return sendJson(res, 200, { ok: true, name: u.name, avatar: u.avatar });
     }
+    // Pin a file to the top of the list — admin only
+    if (req.method === 'POST' && sub === 'pin-file') {
+      if (!isAdminOf(room, userId)) return sendJson(res, 403, { error: 'بس مسؤول الغرفة يقدر يثبت ملف' });
+      const body = await readJson(req, 16 * 1024).catch(() => ({}));
+      const fid = String(body.fileId || '');
+      room.pinnedFileId = (fid && room.files.has(fid) && room.pinnedFileId !== fid) ? fid : null;
+      touch(room, userId);
+      return sendJson(res, 200, { ok: true, pinnedFileId: room.pinnedFileId });
+    }
     // Typing indicator (expires by itself after 4s)
     if (req.method === 'POST' && sub === 'typing') {
       const u = room.users.get(userId);
@@ -536,9 +560,11 @@ const server = http.createServer(async (req, res) => {
     }
     // Legacy shared text (kept for old clients; new UI uses /messages)
     if (req.method === 'POST' && sub === 'text') {
-      const body = await readJson(req, 5 * 1024 * 1024);
-      room.text = String(body.text || '');
+      const body = await readJson(req, 64 * 1024);
+      room.text = String(body.text || '').slice(0, 5000);
       room.textUpdatedAt = Date.now();
+      const noteUser = room.users.get(userId);
+      room.textUpdatedBy = noteUser ? noteUser.name : 'ضيف';
       touch(room, userId);
       return sendJson(res, 200, { ok: true });
     }
