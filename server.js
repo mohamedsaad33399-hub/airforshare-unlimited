@@ -17,6 +17,18 @@ const MAX_FILE_MB = parseInt(process.env.MAX_FILE_MB || '100', 10);
 const MAX_FILE_BYTES = MAX_FILE_MB * 1024 * 1024;
 // Total storage cap per room (protects server RAM; files+voices live in memory)
 const MAX_ROOM_MB = parseInt(process.env.MAX_ROOM_MB || '500', 10);
+// When the last admin leaves, the room survives this long for an admin to return
+const ADMIN_GRACE_MS = (parseFloat(process.env.ADMIN_GRACE_MIN || '10') || 10) * 60 * 1000;
+function isAdminOf(room, uid) { return !!uid && !!room.admins && room.admins.has(uid); }
+function anyAdminOnline(room, exceptUid) {
+  const now = Date.now();
+  for (const uid of (room.admins || [])) {
+    if (uid === exceptUid) continue;
+    const u = room.users.get(uid);
+    if (u && now - u.lastSeen < 90000) return true;
+  }
+  return false;
+}
 const MAX_ROOM_BYTES = MAX_ROOM_MB * 1024 * 1024;
 function roomStorageBytes(room) {
   let total = 0;
@@ -69,7 +81,7 @@ function getRoom(code) {
   return rooms.get((code || '').toUpperCase());
 }
 function roomPublic(room, userId) {
-  const isAdmin = !!userId && userId === room.adminUserId;
+  const isAdmin = isAdminOf(room, userId);
   const online = [...room.users.entries()].filter(([, u]) => Date.now() - u.lastSeen < 60000);
   return {
     code: room.code,
@@ -77,8 +89,10 @@ function roomPublic(room, userId) {
     text: room.text,
     textUpdatedAt: room.textUpdatedAt,
     usersOnline: online.length,
-    users: online.map(([uid, u]) => ({ memberId: u.memberId || '', name: u.name || 'ضيف', isAdmin: uid === room.adminUserId, avatar: u.avatar || '', color: u.color || avatarColor(u.name) })),
+    users: online.map(([uid, u]) => ({ memberId: u.memberId || '', name: u.name || 'ضيف', isAdmin: isAdminOf(room, uid), isCreator: uid === room.adminUserId, avatar: u.avatar || '', color: u.color || avatarColor(u.name) })),
     locked: !!room.locked,
+    isCreator: !!userId && userId === room.adminUserId,
+    graceEndsAt: room.adminLeftAt ? room.adminLeftAt + ADMIN_GRACE_MS : null,
     messages: (room.messages || []).filter(mm => !mm.expiresAt || mm.expiresAt > Date.now()),
     storageBytes: roomStorageBytes(room),
     maxRoomMB: MAX_ROOM_MB,
@@ -93,6 +107,7 @@ function roomPublic(room, userId) {
 }
 function touch(room, userId, silent) {
   room.lastActivity = Date.now();
+  if (isAdminOf(room, userId)) room.adminLeftAt = null;
   if (!silent) notifyRoom(room);
   if (userId && room.users.has(userId)) { const prev = room.users.get(userId); room.users.set(userId, { lastSeen: Date.now(), name: prev.name || 'ضيف', avatar: prev.avatar || '', color: prev.color || avatarColor(prev.name), memberId: prev.memberId || crypto.randomUUID().slice(0, 8) }); }
 }
@@ -200,8 +215,17 @@ setInterval(() => {
     for (const [fid, f] of room.files) {
       if (f.expiresAt && f.expiresAt <= now) { f.buffer = null; room.files.delete(fid); }
     }
+    // Admin grace: no admin online (left or crashed) starts the countdown
+    if (!room.adminLeftAt && room.admins && room.admins.size && !anyAdminOnline(room)) {
+      const lastAdminSeen = Math.max(0, ...[...room.admins].map(uid => { const u = room.users.get(uid); return u ? u.lastSeen : 0; }));
+      if (lastAdminSeen && now - lastAdminSeen > 90000) { room.adminLeftAt = lastAdminSeen; notifyRoom(room); }
+    }
+    if (room.adminLeftAt && now - room.adminLeftAt > ADMIN_GRACE_MS) {
+      deleteRoom(code, 'admin grace expired (no admin returned in 10 minutes)');
+      continue;
+    }
     const online = [...room.users.values()].some(u => now - u.lastSeen < 60000);
-    if (!online && now - room.lastActivity > EMPTY_ROOM_TTL_MS) {
+    if (!online && !room.adminLeftAt && now - room.lastActivity > EMPTY_ROOM_TTL_MS) {
       deleteRoom(code, 'no one online for 5 minutes (session ended)');
     } else if (now - room.createdAt > ROOM_MAX_AGE_MS) {
       deleteRoom(code, 'max room age reached (12h)');
@@ -255,7 +279,7 @@ const server = http.createServer(async (req, res) => {
         text: '', textUpdatedAt: null, files: new Map(), messages: [], voices: new Map(),
         users: new Map([[userId, { lastSeen: Date.now(), name: userName, avatar: userAvatar, color: avatarColor(userName), memberId: crypto.randomUUID().slice(0, 8) }]]),
         locked: false,
-        adminUserId: userId, pending: new Map(), typing: new Map(), pinnedMessageId: null,
+        adminUserId: userId, admins: new Set([userId]), adminLeftAt: null, pending: new Map(), typing: new Map(), pinnedMessageId: null,
         createdAt: Date.now(), lastActivity: Date.now(),
       });
       console.log(`[room created] ${code} (${name}) admin=${userId}`);
@@ -324,7 +348,7 @@ const server = http.createServer(async (req, res) => {
     }
     // Approve / reject a join request — admin only
     if (req.method === 'POST' && sub.startsWith('pending/')) {
-      if (userId !== room.adminUserId) return sendJson(res, 403, { error: 'بس مسؤول الغرفة يقدر يقبل أو يرفض' });
+      if (!isAdminOf(room, userId)) return sendJson(res, 403, { error: 'بس مسؤول الغرفة يقدر يقبل أو يرفض' });
       const parts = sub.split('/');
       const requestId = parts[1];
       const action = parts[2];
@@ -415,7 +439,7 @@ const server = http.createServer(async (req, res) => {
       const msgId = sub.split('/')[1];
       const msg = room.messages.find(mm => mm.id === msgId);
       if (!msg) return sendJson(res, 404, { error: 'الرسالة مش موجودة' });
-      if (msg.userId !== userId && userId !== room.adminUserId) return sendJson(res, 403, { error: 'تقدر تمسح رسايلك انت بس' });
+      if (msg.userId !== userId && !isAdminOf(room, userId)) return sendJson(res, 403, { error: 'تقدر تمسح رسايلك انت بس' });
       if (msg.type === 'voice' && msg.voiceId && room.voices.has(msg.voiceId)) {
         room.voices.get(msg.voiceId).buffer = null;
         room.voices.delete(msg.voiceId);
@@ -425,21 +449,34 @@ const server = http.createServer(async (req, res) => {
       touch(room, userId);
       return sendJson(res, 200, { ok: true });
     }
-    // Kick a member — admin only (they must request approval again to return)
-    if (req.method === 'POST' && sub === 'kick') {
-      if (userId !== room.adminUserId) return sendJson(res, 403, { error: 'بس مسؤول الغرفة يقدر يطرد' });
+    // Promote / demote a co-admin — room creator only
+    if (req.method === 'POST' && (sub === 'promote' || sub === 'demote')) {
+      if (userId !== room.adminUserId) return sendJson(res, 403, { error: 'بس اللي عمل الغرفة يقدر يعيّن مسؤولين' });
       const body = await readJson(req, 16 * 1024).catch(() => ({}));
       const target = [...room.users.entries()].find(([, u]) => u.memberId && u.memberId === String(body.memberId || ''));
       if (!target) return sendJson(res, 404, { error: 'العضو مش موجود في الغرفة' });
-      if (target[0] === room.adminUserId) return sendJson(res, 400, { error: 'ما تقدرش تطرد نفسك يا مسؤول' });
+      if (target[0] === room.adminUserId) return sendJson(res, 400, { error: 'انت المسؤول الأصلي يا دولي' });
+      if (sub === 'promote') room.admins.add(target[0]); else room.admins.delete(target[0]);
+      if (room.admins.size && anyAdminOnline(room)) room.adminLeftAt = null;
+      touch(room, userId);
+      return sendJson(res, 200, { ok: true, name: target[1].name || 'ضيف', isAdmin: room.admins.has(target[0]) });
+    }
+    // Kick a member — admin only (they must request approval again to return)
+    if (req.method === 'POST' && sub === 'kick') {
+      if (!isAdminOf(room, userId)) return sendJson(res, 403, { error: 'بس مسؤول الغرفة يقدر يطرد' });
+      const body = await readJson(req, 16 * 1024).catch(() => ({}));
+      const target = [...room.users.entries()].find(([, u]) => u.memberId && u.memberId === String(body.memberId || ''));
+      if (!target) return sendJson(res, 404, { error: 'العضو مش موجود في الغرفة' });
+      if (isAdminOf(room, target[0])) return sendJson(res, 400, { error: 'ما تقدرش تطرد مسؤول — نزّله من المسؤولية الأول' });
       room.users.delete(target[0]);
+      if (room.admins) room.admins.delete(target[0]);
       if (room.typing) room.typing.delete(target[0]);
       touch(room, userId);
       return sendJson(res, 200, { ok: true, kicked: target[1].name || 'ضيف' });
     }
     // Lock / unlock the room door — admin only; locked = no new join requests
     if (req.method === 'POST' && sub === 'lock') {
-      if (userId !== room.adminUserId) return sendJson(res, 403, { error: 'بس مسؤول الغرفة يقدر يقفل الباب' });
+      if (!isAdminOf(room, userId)) return sendJson(res, 403, { error: 'بس مسؤول الغرفة يقدر يقفل الباب' });
       const body = await readJson(req, 16 * 1024).catch(() => ({}));
       room.locked = !!body.locked;
       touch(room, userId);
@@ -455,7 +492,7 @@ const server = http.createServer(async (req, res) => {
     }
     // Pin / unpin a message — admin only (messageId null = unpin)
     if (req.method === 'POST' && sub === 'pin') {
-      if (userId !== room.adminUserId) return sendJson(res, 403, { error: 'بس مسؤول الغرفة يقدر يثبت رسالة' });
+      if (!isAdminOf(room, userId)) return sendJson(res, 403, { error: 'بس مسؤول الغرفة يقدر يثبت رسالة' });
       const body = await readJson(req, 64 * 1024).catch(() => ({}));
       if (!body.messageId) { room.pinnedMessageId = null; return sendJson(res, 200, { ok: true, pinned: null }); }
       const msg = room.messages.find(mm => mm.id === String(body.messageId));
@@ -537,20 +574,19 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && sub === 'leave') {
       const body = await readJson(req).catch(() => ({}));
       const uid = body.userId || userId;
-      const wasAdmin = uid && uid === room.adminUserId;
-      if (uid) room.users.delete(uid);
-      if (wasAdmin) {
-        // Admin leaving ends the whole session: room + text + files are deleted at once
-        deleteRoom(code, 'admin left — session ended');
-        return sendJson(res, 200, { ok: true, deleted: true, usersOnline: 0 });
+      const entry = uid ? room.users.get(uid) : null;
+      if (entry) entry.lastSeen = Date.now() - 120000; // offline now, membership kept for return
+      if (isAdminOf(room, uid) && !anyAdminOnline(room, uid) && !room.adminLeftAt) {
+        // Last admin left: 10-minute grace for an admin to return, then the room is wiped
+        room.adminLeftAt = Date.now();
       }
       room.lastActivity = Date.now();
       notifyRoom(room);
-      return sendJson(res, 200, { ok: true, usersOnline: room.users.size });
+      return sendJson(res, 200, { ok: true, graceEndsAt: room.adminLeftAt ? room.adminLeftAt + ADMIN_GRACE_MS : null });
     }
     // End session NOW — admin only; deletes the room, its text and ALL files immediately
     if (req.method === 'POST' && sub === 'end') {
-      if (userId !== room.adminUserId) return sendJson(res, 403, { error: 'بس مسؤول الغرفة هو اللي يقدر يقفل الجلسة ويمسحها' });
+      if (!isAdminOf(room, userId)) return sendJson(res, 403, { error: 'بس مسؤول الغرفة هو اللي يقدر يقفل الجلسة ويمسحها' });
       deleteRoom(code, 'session ended by admin');
       return sendJson(res, 200, { ok: true, deleted: true });
     }
