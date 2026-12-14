@@ -640,7 +640,12 @@ async function decideRequest(requestId, action) {
 }
 function enterRoom(c, p, uid, name) {
   code = c; password = p; userId = uid;
-  try { localStorage.setItem('ab3t-session', JSON.stringify({ code: c, password: p, userId: uid, name })); } catch (e) {}
+  try {
+    const all = JSON.parse(localStorage.getItem('ab3t-sessions') || '{}');
+    const prev = all[c];
+    if (!prev || prev.isAdmin !== true || isAdmin) all[c] = { code: c, password: p, userId: uid, name, isAdmin: !!isAdmin, ts: Date.now() };
+    localStorage.setItem('ab3t-sessions', JSON.stringify(all));
+  } catch (e) {}
   document.getElementById('adminBadge').classList.toggle('hidden', !isAdmin);
   document.getElementById('endBtn').classList.toggle('hidden', !isAdmin);
   document.getElementById('home').classList.add('hidden');
@@ -670,8 +675,8 @@ async function poll() {
     const r = await fetch('/api/rooms/' + encodeURIComponent(code) + '/state?password=' + encodeURIComponent(password) + '&userId=' + encodeURIComponent(userId));
     const d = await r.json();
     if (!r.ok) {
-      if (r.status === 404) { forgetSession(); await showModal({ icon: '🧹', title: 'الغرفة اتمسحت خلاص', body: 'الجلسة خلصت وكل حاجة اتمسحت.' }); location.reload(); }
-      else if (r.status === 401) { kickedOut = true; forgetSession(); await showModal({ icon: '👢', title: 'انت بره الغرفة دلوقتي يا دولي', body: 'المسؤول طلعك أو عضويتك انتهت.' }); location.reload(); }
+      if (r.status === 404) { forgetSession(code); await showModal({ icon: '🧹', title: 'الغرفة اتمسحت خلاص', body: 'الجلسة خلصت وكل حاجة اتمسحت.' }); location.reload(); }
+      else if (r.status === 401) { kickedOut = true; forgetSession(code); await showModal({ icon: '👢', title: 'انت بره الغرفة دلوقتي يا دولي', body: 'المسؤول طلعك أو عضويتك انتهت.' }); location.reload(); }
       return;
     }
     lastState = d;
@@ -901,7 +906,7 @@ function renderState(d) {
       vid.src = fileUrl + '&inline=1';
       div.appendChild(vid);
     }
-    if (f.type && f.type.indexOf('audio/') === 0) {
+    if ((f.type && f.type.indexOf('audio/') === 0) || /\.(mp3|wav|ogg|oga|m4a|aac|flac|opus)$/i.test(f.name)) {
       const au = document.createElement('audio');
       au.className = 'file-audio'; au.controls = true; au.preload = 'metadata';
       au.src = fileUrl + '&inline=1';
@@ -1001,18 +1006,30 @@ function updateGraceBanner() {
   b.classList.remove('hidden');
 }
 setInterval(updateGraceBanner, 1000);
-function forgetSession() {
-  try { localStorage.removeItem('ab3t-session'); } catch (e) {}
+function latestSession() {
+  try {
+    const all = JSON.parse(localStorage.getItem('ab3t-sessions') || '{}');
+    const list = Object.values(all).sort((a, b) => (b.ts || 0) - (a.ts || 0));
+    return list[0] || null;
+  } catch (e) { return null; }
+}
+function forgetSession(roomCode) {
+  try {
+    if (roomCode) {
+      const all = JSON.parse(localStorage.getItem('ab3t-sessions') || '{}');
+      delete all[roomCode];
+      localStorage.setItem('ab3t-sessions', JSON.stringify(all));
+    } else localStorage.removeItem('ab3t-sessions');
+  } catch (e) {}
   document.getElementById('resumeBox').classList.add('hidden');
 }
 async function resumeRoom() {
-  let sess = null;
-  try { sess = JSON.parse(localStorage.getItem('ab3t-session') || 'null'); } catch (e) {}
+  const sess = latestSession();
   if (!sess) return;
   try {
     const r = await fetch('/api/rooms/' + encodeURIComponent(sess.code) + '/state?password=' + encodeURIComponent(sess.password) + '&userId=' + encodeURIComponent(sess.userId));
     const d = await r.json();
-    if (!r.ok) { forgetSession(); toast('🧹 الغرفة دي خلصت واتمسحت خلاص يا دولي'); return; }
+    if (!r.ok) { forgetSession(sess.code); toast('🧹 الغرفة دي خلصت واتمسحت خلاص يا دولي'); return; }
     isAdmin = !!d.isAdmin; isCreator = !!d.isCreator;
     enterRoom(sess.code, sess.password, sess.userId, sess.name || d.name || 'غرفة شغل');
   } catch (e) { toast('📶 مش عارف أوصل للسيرفر — جرب تاني'); }
@@ -1331,18 +1348,18 @@ document.addEventListener('paste', e => {
 });
 async function leaveRoom() {
   try { await fetch('/api/rooms/' + encodeURIComponent(code) + '/leave', { method: 'POST', headers: {'Content-Type':'application/json', 'x-password': password}, body: JSON.stringify({ userId }) }); } catch (e) {}
-  if (!isAdmin) forgetSession();
+  if (!isAdmin) forgetSession(code);
   clearInterval(pollTimer); location.reload();
 }
 async function endSession() {
   if (!(await showModal({ icon: '🧹', title: 'تقفل الجلسة وتمسح كل حاجة؟', body: 'الغرفة والكلام وكل الملفات هتتمسح خالص من السيرفر، ومحدش هيعرف يرجعهم.', buttons: [{ label: 'أيوه، امسح كل حاجة 🧹', value: true, kind: 'danger' }, { label: 'لأ، استنى ✋', value: false, kind: 'secondary' }] }))) return;
   const r = await fetch('/api/rooms/' + encodeURIComponent(code) + '/end', { method: 'POST', headers: {'x-password': password, 'x-user-id': userId} });
   if (!r.ok) { const d = await r.json().catch(() => ({})); toast('❌ ' + (d.error || 'معرفتش أقفل الجلسة — جرب تاني يا دولي')); return; }
-  forgetSession();
+  forgetSession(code);
   clearInterval(pollTimer); await showModal({ icon: '✅', title: 'الجلسة خلصت', body: 'كل حاجة اتمسحت خلاص يا دولي.' }); location.reload();
 }
 try {
-  const sess = JSON.parse(localStorage.getItem('ab3t-session') || 'null');
+  const sess = latestSession();
   if (sess && sess.code) {
     const rb = document.getElementById('resumeBox');
     rb.classList.remove('hidden');
