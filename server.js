@@ -66,6 +66,8 @@ function roomPublic(room, userId) {
     usersOnline: online.length,
     users: online.map(([uid, u]) => ({ name: u.name || 'ضيف', isAdmin: uid === room.adminUserId, avatar: u.avatar || '', color: u.color || avatarColor(u.name) })),
     messages: room.messages || [],
+    typing: [...(room.typing || new Map()).entries()].filter(([uid, t]) => uid !== userId && t.until > Date.now()).map(([, t]) => ({ name: t.name, avatar: t.avatar || '' })),
+    pinned: room.pinnedMessageId ? (room.messages.find(mm => mm.id === room.pinnedMessageId) || null) : null,
     isAdmin,
     pending: isAdmin ? [...room.pending.values()].filter(p => p.status === 'pending').map(p => ({ requestId: p.requestId, name: p.name, avatar: p.avatar || '', color: avatarColor(p.name), createdAt: p.createdAt })) : [],
     files: [...room.files.values()].map(f => ({
@@ -106,6 +108,42 @@ function serveBuffer(req, res, buffer, type, extraHeaders) {
   }
   res.writeHead(200, { ...base, 'Content-Length': total });
   return res.end(buffer);
+}
+// ---- ZIP builder (store method, zero dependencies) for "download all files" ----
+const CRC_TABLE = (() => { const t = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(buf) { let c = 0xFFFFFFFF; for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function buildZip(files) {
+  const chunks = [], central = [], used = new Map();
+  let offset = 0;
+  for (const f of files) {
+    let name = f.name || 'file';
+    if (used.has(name)) {
+      const n = used.get(name) + 1; used.set(name, n);
+      const dot = name.lastIndexOf('.');
+      name = dot > 0 ? name.slice(0, dot) + ' (' + n + ')' + name.slice(dot) : name + ' (' + n + ')';
+    } else used.set(name, 0);
+    const nameBuf = Buffer.from(name, 'utf8');
+    const data = f.buffer, crc = crc32(data);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(0x0800, 6);
+    local.writeUInt16LE(0, 8); local.writeUInt16LE(0, 10); local.writeUInt16LE(0x21, 12);
+    local.writeUInt32LE(crc, 14); local.writeUInt32LE(data.length, 18); local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(nameBuf.length, 26); local.writeUInt16LE(0, 28);
+    chunks.push(local, nameBuf, data);
+    const cen = Buffer.alloc(46);
+    cen.writeUInt32LE(0x02014b50, 0); cen.writeUInt16LE(20, 4); cen.writeUInt16LE(20, 6); cen.writeUInt16LE(0x0800, 8);
+    cen.writeUInt16LE(0, 10); cen.writeUInt16LE(0, 12); cen.writeUInt16LE(0x21, 14);
+    cen.writeUInt32LE(crc, 16); cen.writeUInt32LE(data.length, 20); cen.writeUInt32LE(data.length, 24);
+    cen.writeUInt16LE(nameBuf.length, 28); cen.writeUInt32LE(offset, 42);
+    central.push(cen, nameBuf);
+    offset += 30 + nameBuf.length + data.length;
+  }
+  const centralBuf = Buffer.concat(central);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10);
+  end.writeUInt32LE(centralBuf.length, 12); end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...chunks, centralBuf, end]);
 }
 function deleteRoom(code, reason) {
   const room = rooms.get(code);
@@ -156,6 +194,12 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': MIME[path.extname(safe)] || 'application/octet-stream' });
       return res.end(fs.readFileSync(safe));
     }
+    if (req.method === 'GET' && (pathname === '/sw.js' || pathname === '/manifest.json')) {
+      const file = path.join(__dirname, 'public', pathname.slice(1));
+      if (!fs.existsSync(file)) return sendJson(res, 404, { error: 'not found' });
+      res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+      return res.end(fs.readFileSync(file));
+    }
     if (req.method === 'GET' && pathname === '/api/health') {
       return sendJson(res, 200, { ok: true, rooms: rooms.size, maxFileMB: MAX_FILE_MB });
     }
@@ -175,7 +219,7 @@ const server = http.createServer(async (req, res) => {
         code, name, salt, passwordHash: hashPassword(password, salt),
         text: '', textUpdatedAt: null, files: new Map(), messages: [], voices: new Map(),
         users: new Map([[userId, { lastSeen: Date.now(), name: userName, avatar: userAvatar, color: avatarColor(userName) }]]),
-        adminUserId: userId, pending: new Map(),
+        adminUserId: userId, pending: new Map(), typing: new Map(), pinnedMessageId: null,
         createdAt: Date.now(), lastActivity: Date.now(),
       });
       console.log(`[room created] ${code} (${name}) admin=${userId}`);
@@ -255,7 +299,13 @@ const server = http.createServer(async (req, res) => {
       const text = String(body.text || '').trim().slice(0, 2000);
       if (!text) return sendJson(res, 400, { error: 'اكتب رسالة الأول' });
       const sender = room.users.get(userId);
-      room.messages.push({ id: crypto.randomUUID(), userId, name: sender ? sender.name : 'ضيف', avatar: sender ? (sender.avatar || '') : '', color: sender ? (sender.color || avatarColor(sender.name)) : avatarColor('ضيف'), text, time: Date.now(), type: 'text', reactions: {} });
+      let replyTo = null;
+      if (body.replyToId) {
+        const orig = room.messages.find(mm => mm.id === String(body.replyToId));
+        if (orig) replyTo = { id: orig.id, name: orig.name, text: orig.type === 'voice' ? '🎙️ ريكورد صوتي' : String(orig.text || '').slice(0, 120) };
+      }
+      if (room.typing) room.typing.delete(userId);
+      room.messages.push({ id: crypto.randomUUID(), userId, name: sender ? sender.name : 'ضيف', avatar: sender ? (sender.avatar || '') : '', color: sender ? (sender.color || avatarColor(sender.name)) : avatarColor('ضيف'), text, time: Date.now(), type: 'text', reactions: {}, replyTo });
       if (room.messages.length > 200) room.messages.splice(0, room.messages.length - 200);
       touch(room, userId);
       return sendJson(res, 200, { ok: true });
@@ -295,6 +345,24 @@ const server = http.createServer(async (req, res) => {
       touch(room, userId);
       return sendJson(res, 200, { ok: true, reactions: msg.reactions });
     }
+    // Typing indicator (expires by itself after 4s)
+    if (req.method === 'POST' && sub === 'typing') {
+      const u = room.users.get(userId);
+      if (!room.typing) room.typing = new Map();
+      room.typing.set(userId, { name: u ? u.name : 'ضيف', avatar: u ? (u.avatar || '') : '', until: Date.now() + 6000 });
+      return sendJson(res, 200, { ok: true });
+    }
+    // Pin / unpin a message — admin only (messageId null = unpin)
+    if (req.method === 'POST' && sub === 'pin') {
+      if (userId !== room.adminUserId) return sendJson(res, 403, { error: 'بس مسؤول الغرفة يقدر يثبت رسالة' });
+      const body = await readJson(req, 64 * 1024).catch(() => ({}));
+      if (!body.messageId) { room.pinnedMessageId = null; return sendJson(res, 200, { ok: true, pinned: null }); }
+      const msg = room.messages.find(mm => mm.id === String(body.messageId));
+      if (!msg) return sendJson(res, 404, { error: 'الرسالة مش موجودة' });
+      room.pinnedMessageId = msg.id;
+      touch(room, userId);
+      return sendJson(res, 200, { ok: true, pinned: msg.id });
+    }
     // Download a voice message
     if (req.method === 'GET' && sub.startsWith('voice/')) {
       const id = sub.split('/')[1];
@@ -333,6 +401,15 @@ const server = http.createServer(async (req, res) => {
       touch(room, userId);
       console.log(`[upload] ${code} — ${fileName} (${size} bytes)`);
       return sendJson(res, 201, { ok: true, id, size });
+    }
+    // Download ALL room files as one ZIP
+    if (req.method === 'GET' && sub === 'files.zip') {
+      const files = [...room.files.values()].filter(f => f.buffer);
+      if (!files.length) return sendJson(res, 404, { error: 'مفيش ملفات في الغرفة' });
+      const zip = buildZip(files);
+      touch(room, userId);
+      res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': zip.length, 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(room.name + '.zip')}` });
+      return res.end(zip);
     }
     // Download a file
     if (req.method === 'GET' && sub.startsWith('files/')) {
