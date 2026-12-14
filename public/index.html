@@ -4,6 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="icon" type="image/svg+xml" href="/public/favicon.svg">
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#7c2d12">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ابعت يا دولي">
+<link rel="apple-touch-icon" href="/public/icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&display=swap" rel="stylesheet">
 <title>ابعت يا دولي — غرفة خاصة</title>
@@ -48,6 +54,15 @@
   .up-bar { height: 10px; border-radius: 6px; background: rgba(255,255,255,0.15); overflow: hidden; margin-top: 6px; }
   .up-fill { height: 100%; width: 0%; border-radius: 6px; background: linear-gradient(90deg,#f59e0b,#ef4444); transition: width .2s; }
   .file img.thumb { width: 52px; height: 52px; object-fit: cover; border-radius: 10px; border: 1px solid rgba(255,255,255,0.25); flex: none; }
+  .typing-line { min-height: 20px; color: #fde68a; font-size: 13px; margin: 6px 2px 0; }
+  .pinned-bar { display: flex; align-items: center; gap: 10px; background: rgba(69,26,3,0.65); border: 1px solid rgba(251,191,36,0.55); color: #fde68a; border-radius: 12px; padding: 8px 12px; margin-bottom: 8px; font-size: 14px; }
+  .pinned-bar span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pinned-bar button { margin: 0; padding: 6px 10px; font-size: 13px; }
+  .reply-bar { display: flex; align-items: center; gap: 10px; background: rgba(15,23,42,0.55); border: 1px solid rgba(251,191,36,0.4); border-radius: 12px; padding: 8px 12px; margin-top: 8px; font-size: 14px; }
+  .reply-bar span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .reply-bar button { margin: 0; padding: 6px 10px; font-size: 13px; }
+  .reply-quote { display: block; background: rgba(0,0,0,0.28); border-inline-start: 3px solid #fbbf24; border-radius: 8px; padding: 5px 9px; margin: 6px 0 4px; font-size: 13px; color: rgba(255,255,255,0.85); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .zip-btn { display: inline-block; margin-top: 12px; background: linear-gradient(135deg,#16a34a,#14532d); color: #fff; border-radius: 14px; padding: 12px 18px; font-weight: 800; text-decoration: none; box-shadow: 0 4px 16px rgba(22,163,74,0.45); }
   .file .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .file .size { color: rgba(255,255,255,0.70); font-size: 13px; white-space: nowrap; }
   .file a, .file button { margin: 0; padding: 8px 12px; font-size: 14px; text-decoration: none; }
@@ -185,19 +200,25 @@
     <div class="code" id="roomCode"></div>
     <div class="row">
       <button class="secondary" onclick="copyCode()">انسخ الكود</button>
+      <button class="secondary" onclick="copyInvite()">🔗 انسخ لينك الدعوة</button>
+      <button class="secondary" id="soundBtn" onclick="toggleSound()">🔔 التنبيه شغال</button>
       <button class="secondary" onclick="leaveRoom()">اخرج من الغرفة</button>
       <button id="endBtn" class="danger hidden" onclick="endSession()">قفل الجلسة وامسح كل حاجة</button>
     </div>
     <p class="muted" id="onlineLine"></p>
     <p class="muted" id="onlineNames"></p>
     <label>الشات 💬 — كل رسالة وملف بيبان باسم اللي بعتها</label>
+    <div id="pinnedBar" class="pinned-bar hidden"></div>
     <div id="chatLog" class="chat-log"><p class="chat-empty">لسه مفيش رسايل خالص — ابعت أول رسالة يا دولي 👋</p></div>
+    <p id="typingLine" class="typing-line"></p>
+    <div id="replyBar" class="reply-bar hidden"><span id="replyLabel"></span><button type="button" class="secondary" onclick="cancelReply()">إلغاء الرد</button></div>
     <div class="row" style="margin-top:10px;"><button id="micBtn" class="mic-btn" onclick="toggleRecord()" title="سجل ريكورد">🎤</button><input id="chatInput" placeholder="اكتب رسالتك..." style="flex:1;"><button onclick="sendMessage()">ابعت ➤</button></div>
     <p id="recHint" class="muted" style="display:none;">🔴 بيسجل دلوقتي... <span id="recTime">0:00</span> — دوس 🎤 تاني عشان تبعت، أو <a href="#" onclick="cancelRecord(); return false;">إلغاء</a></p>
     <label>الملفات</label>
     <p class="muted">📁 أخرك في الملف الواحد: <b style="color:#fde68a;">100 ميجا</b> — أي ملف أكبر من كده مش هيترفع (فيديو، صورة، أي حاجة).</p>
     <div id="drop" class="drop">اسحب الملفات هنا، أو الصق صورة بـ Ctrl+V، أو <button type="button" class="secondary" style="margin:0 6px;" onclick="document.getElementById('fileInput').click()">اختار من موبايلك</button><input id="fileInput" type="file" multiple class="hidden"></div>
     <div id="upProgress" class="up-progress"><span id="upLabel"></span><div class="up-bar"><div id="upFill" class="up-fill"></div></div></div>
+    <a id="zipBtn" class="zip-btn hidden" href="#">📦 نزّل كل الملفات مرة واحدة (ZIP)</a>
     <div id="fileList"></div>
     <p id="roomErr" class="err"></p>
   </div>
@@ -212,6 +233,7 @@ function setTheme(t) {
 }
 try { var savedTheme = localStorage.getItem('ab3t-theme'); if (savedTheme) setTheme(savedTheme); } catch (e) {}
 let code = '', password = '', userId = '', pollTimer = null, lastText = '', uploading = false, isAdmin = false, requestTimer = null;
+let lastMsgCount = null, lastFileCount = null, unreadCount = 0;
 let createAvatar = '', joinAvatar = '';
 const AVATAR_CHOICES = ['😀','😎','🦁','🐼','🦊','🐯','🦄','🐸','🐵','👑','🤖','👻','💪','🔥','⚡','🌙','☕','🚀','🎸','⚽'];
 function buildAvatarPicker(elId, get, set) {
@@ -313,7 +335,8 @@ function enterRoom(c, p, uid, name) {
   document.getElementById('room').classList.remove('hidden');
   document.getElementById('roomCode').textContent = code;
   document.getElementById('roomTitle').textContent = 'غرفة: ' + name;
-  lastText = '';
+  lastText = ''; lastMsgCount = null; lastFileCount = null; unreadCount = 0;
+  cancelReply(); soundLabel();
   pollTimer = setInterval(poll, 3000);
   poll();
 }
@@ -367,7 +390,7 @@ function renderState(d) {
   }
   const log = document.getElementById('chatLog');
   const msgs = d.messages || [];
-  const sig = msgs.map(m => m.id + '|' + (m.text || '') + '|' + JSON.stringify(m.reactions || {})).join('~');
+  const sig = (d.pinned ? d.pinned.id : '') + '#' + isAdmin + '#' + msgs.map(m => m.id + '|' + (m.text || '') + '|' + (m.replyTo ? m.replyTo.id : '') + '|' + JSON.stringify(m.reactions || {})).join('~');
   if (log.dataset.sig !== sig) {
     log.dataset.sig = sig;
     log.innerHTML = '';
@@ -379,6 +402,11 @@ function renderState(d) {
       who.appendChild(avatarEl(m.avatar, m.color, m.name));
       const wn = document.createElement('span'); wn.textContent = m.name || 'ضيف'; who.appendChild(wn);
       div.appendChild(who);
+      if (m.replyTo) {
+        const q = document.createElement('span'); q.className = 'reply-quote';
+        q.textContent = '↩️ ' + (m.replyTo.name || 'ضيف') + ': ' + (m.replyTo.text || '');
+        div.appendChild(q);
+      }
       if (m.type === 'voice' && m.voiceId) {
         const vl = document.createElement('span'); vl.className = 'voice-label'; vl.textContent = '🎙️ ريكورد صوتي' + (m.duration ? ' (' + Math.floor(m.duration/60) + ':' + String(m.duration%60).padStart(2,'0') + ')' : '');
         const au = document.createElement('audio'); au.controls = true; au.preload = 'none';
@@ -414,11 +442,27 @@ function renderState(d) {
         div.appendChild(pk);
       };
       rr.appendChild(add);
+      const repBtn = document.createElement('button'); repBtn.className = 'react-add'; repBtn.textContent = '↩️';
+      repBtn.title = 'رد على الرسالة دي';
+      repBtn.onclick = () => startReply(m);
+      rr.appendChild(repBtn);
+      if (isAdmin) {
+        const pinBtn = document.createElement('button'); pinBtn.className = 'react-add'; pinBtn.textContent = '📌';
+        pinBtn.title = 'ثبت الرسالة دي فوق الشات';
+        pinBtn.onclick = () => pinMessage(m.id);
+        rr.appendChild(pinBtn);
+      }
       div.appendChild(rr);
       log.appendChild(div);
     });
     log.scrollTop = log.scrollHeight;
   }
+  renderTyping(d); renderPinned(d); checkNotify(d, msgs);
+  const zipBtn = document.getElementById('zipBtn');
+  if (d.files && d.files.length) {
+    zipBtn.classList.remove('hidden');
+    zipBtn.href = '/api/rooms/' + encodeURIComponent(code) + '/files.zip?password=' + encodeURIComponent(password) + '&userId=' + encodeURIComponent(userId);
+  } else zipBtn.classList.add('hidden');
   const list = document.getElementById('fileList');
   list.innerHTML = '';
   if (!d.files || !d.files.length) { list.innerHTML = '<p class="muted">لسه مفيش ملفات في الغرفة خالص.</p>'; return; }
@@ -453,7 +497,10 @@ async function sendMessage() {
   const text = inp.value.trim();
   if (!text) return;
   inp.value = '';
-  await fetch('/api/rooms/' + encodeURIComponent(code) + '/messages', { method: 'POST', headers: {'Content-Type':'application/json','x-password': password,'x-user-id': userId}, body: JSON.stringify({ text }) });
+  const body = { text };
+  if (replyTarget) body.replyToId = replyTarget.id;
+  cancelReply();
+  await fetch('/api/rooms/' + encodeURIComponent(code) + '/messages', { method: 'POST', headers: {'Content-Type':'application/json','x-password': password,'x-user-id': userId}, body: JSON.stringify(body) });
   poll();
 }
 document.getElementById('chatInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendMessage(); });
@@ -500,6 +547,97 @@ function cancelRecord() {
   const btn = document.getElementById('micBtn'); btn.classList.remove('recording'); btn.textContent = '🎤';
 }
 function copyCode() { navigator.clipboard.writeText(code).then(() => alert('الكود اتنسخ: ' + code)); }
+function copyInvite() {
+  const link = location.origin + '/?room=' + code;
+  navigator.clipboard.writeText(link).then(() => alert('لينك الدعوة اتنسخ يا دولي 🔗\nابعته لزمايلك، والباسورد ابعته لوحده.\n' + link));
+}
+// ---- Sound notification for new messages/files while the page is not focused ----
+let soundOn = true;
+try { soundOn = localStorage.getItem('ab3t-sound') !== 'off'; } catch (e) {}
+let audioCtx = null;
+function ensureAudio() { try { if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === 'suspended') audioCtx.resume(); } catch (e) {} }
+document.addEventListener('pointerdown', ensureAudio);
+function beep() {
+  if (!soundOn) return;
+  ensureAudio();
+  if (!audioCtx) return;
+  try {
+    [880, 1318].forEach((freq, i) => {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = 'sine'; o.frequency.value = freq;
+      const t = audioCtx.currentTime + i * 0.18;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.25, t + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(t); o.stop(t + 0.4);
+    });
+  } catch (e) {}
+}
+function soundLabel() { const b = document.getElementById('soundBtn'); if (b) b.textContent = soundOn ? '🔔 التنبيه شغال' : '🔕 التنبيه مقفول'; }
+function toggleSound() { soundOn = !soundOn; try { localStorage.setItem('ab3t-sound', soundOn ? 'on' : 'off'); } catch (e) {} soundLabel(); if (soundOn) beep(); }
+function clearUnread() { unreadCount = 0; document.title = 'ابعت يا دولي — غرفة خاصة'; }
+window.addEventListener('focus', clearUnread);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) clearUnread(); });
+function checkNotify(d, msgs) {
+  const fileCount = (d.files || []).length;
+  if (lastMsgCount === null) { lastMsgCount = msgs.length; lastFileCount = fileCount; return; }
+  let fresh = 0;
+  if (msgs.length > lastMsgCount) fresh += msgs.slice(lastMsgCount).filter(m => m.userId !== userId).length;
+  if (fileCount > lastFileCount) fresh += fileCount - lastFileCount;
+  lastMsgCount = msgs.length; lastFileCount = fileCount;
+  if (fresh > 0 && (document.hidden || !document.hasFocus())) {
+    unreadCount += fresh;
+    document.title = '(' + unreadCount + ') ابعت يا دولي — غرفة خاصة';
+    beep();
+    if (navigator.vibrate) navigator.vibrate(200);
+  }
+}
+// ---- Typing indicator ----
+let typingSentAt = 0;
+document.getElementById('chatInput').addEventListener('input', () => {
+  if (!code || !userId) return;
+  const now = Date.now();
+  if (now - typingSentAt < 2500) return;
+  typingSentAt = now;
+  fetch('/api/rooms/' + encodeURIComponent(code) + '/typing', { method: 'POST', headers: {'x-password': password, 'x-user-id': userId} }).catch(() => {});
+});
+function renderTyping(d) {
+  const el = document.getElementById('typingLine');
+  const t = d.typing || [];
+  if (!t.length) { el.textContent = ''; return; }
+  el.textContent = '✍️ ' + t.map(x => (x.avatar ? x.avatar + ' ' : '') + x.name).join('، ') + (t.length === 1 ? ' بيكتب دلوقتي...' : ' بيكتبوا دلوقتي...');
+}
+// ---- Pinned message (admin pins, everyone sees it above the chat) ----
+function renderPinned(d) {
+  const bar = document.getElementById('pinnedBar');
+  const p = d.pinned;
+  if (!p) { bar.classList.add('hidden'); bar.innerHTML = ''; return; }
+  bar.classList.remove('hidden');
+  bar.innerHTML = '';
+  const t = document.createElement('span');
+  t.textContent = '📌 ' + (p.name || 'ضيف') + ': ' + (p.type === 'voice' ? '🎙️ ريكورد صوتي' : (p.text || ''));
+  bar.appendChild(t);
+  if (isAdmin) {
+    const b = document.createElement('button');
+    b.className = 'secondary'; b.textContent = 'شيل التثبيت';
+    b.onclick = () => pinMessage(null);
+    bar.appendChild(b);
+  }
+}
+async function pinMessage(messageId) {
+  await fetch('/api/rooms/' + encodeURIComponent(code) + '/pin', { method: 'POST', headers: {'Content-Type':'application/json','x-password': password,'x-user-id': userId}, body: JSON.stringify({ messageId }) });
+  poll();
+}
+// ---- Reply to a message ----
+let replyTarget = null;
+function startReply(m) {
+  replyTarget = { id: m.id, name: m.name, text: m.type === 'voice' ? '🎙️ ريكورد صوتي' : (m.text || '') };
+  document.getElementById('replyBar').classList.remove('hidden');
+  document.getElementById('replyLabel').textContent = '↩️ بترد على ' + (m.name || 'ضيف') + ': ' + replyTarget.text.slice(0, 80);
+  document.getElementById('chatInput').focus();
+}
+function cancelReply() { replyTarget = null; const b = document.getElementById('replyBar'); if (b) b.classList.add('hidden'); }
 function uploadOne(f) {
   return new Promise((resolve) => {
     const box = document.getElementById('upProgress');
@@ -566,6 +704,12 @@ async function endSession() {
   if (!r.ok) { const d = await r.json().catch(() => ({})); alert(d.error || 'معرفتش أقفل الجلسة — جرب تاني يا دولي'); return; }
   clearInterval(pollTimer); alert('الجلسة خلصت وكل حاجة اتمسحت خلاص.'); location.reload();
 }
+try {
+  const roomParam = new URLSearchParams(location.search).get('room');
+  if (roomParam) { showTab('join'); document.getElementById('joinCode').value = roomParam.toUpperCase().slice(0, 6); }
+} catch (e) {}
+if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/sw.js').catch(() => {}); }
+soundLabel();
 window.addEventListener('beforeunload', () => {
   if (code && userId) navigator.sendBeacon('/api/rooms/' + encodeURIComponent(code) + '/leave?password=' + encodeURIComponent(password), JSON.stringify({ userId }));
 });

@@ -1,0 +1,16 @@
+{
+  "name": "ابعت يا دولي",
+  "short_name": "ابعت يا دولي",
+  "description": "غرف خاصة لمشاركة الكلام والملفات والريكوردات مع زمايلك في الشغل",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#1c0f08",
+  "theme_color": "#7c2d12",
+  "icons": [
+    { "src": "/public/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/public/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
