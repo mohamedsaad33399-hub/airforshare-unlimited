@@ -89,10 +89,11 @@ function roomPublic(room, userId) {
     text: room.text,
     textUpdatedAt: room.textUpdatedAt,
     usersOnline: online.length,
-    users: online.map(([uid, u]) => ({ memberId: u.memberId || '', name: u.name || 'ضيف', isAdmin: isAdminOf(room, uid), isCreator: uid === room.adminUserId, avatar: u.avatar || '', color: u.color || avatarColor(u.name) })),
+    users: online.map(([uid, u]) => ({ memberId: u.memberId || '', name: u.name || 'ضيف', isAdmin: isAdminOf(room, uid), isCreator: uid === room.adminUserId, avatar: u.avatar || '', color: u.color || avatarColor(u.name), seenUpTo: u.seenUpTo || 0, isMe: uid === userId })),
     locked: !!room.locked,
     isCreator: !!userId && userId === room.adminUserId,
     graceEndsAt: room.adminLeftAt ? room.adminLeftAt + ADMIN_GRACE_MS : null,
+    expiresAt: room.expiresAt || null,
     messages: (room.messages || []).filter(mm => !mm.expiresAt || mm.expiresAt > Date.now()),
     storageBytes: roomStorageBytes(room),
     maxRoomMB: MAX_ROOM_MB,
@@ -109,7 +110,7 @@ function touch(room, userId, silent) {
   room.lastActivity = Date.now();
   if (isAdminOf(room, userId)) room.adminLeftAt = null;
   if (!silent) notifyRoom(room);
-  if (userId && room.users.has(userId)) { const prev = room.users.get(userId); room.users.set(userId, { lastSeen: Date.now(), name: prev.name || 'ضيف', avatar: prev.avatar || '', color: prev.color || avatarColor(prev.name), memberId: prev.memberId || crypto.randomUUID().slice(0, 8) }); }
+  if (userId && room.users.has(userId)) { const prev = room.users.get(userId); room.users.set(userId, { lastSeen: Date.now(), name: prev.name || 'ضيف', avatar: prev.avatar || '', color: prev.color || avatarColor(prev.name), memberId: prev.memberId || crypto.randomUUID().slice(0, 8), seenUpTo: prev.seenUpTo || 0 }); }
 }
 // Avatar color: deterministic per name, from a fixed palette
 const AVATAR_COLORS = ['#ef4444','#f97316','#f59e0b','#84cc16','#22c55e','#14b8a6','#06b6d4','#3b82f6','#8b5cf6','#ec4899','#f43f5e','#78716c'];
@@ -220,6 +221,10 @@ setInterval(() => {
       const lastAdminSeen = Math.max(0, ...[...room.admins].map(uid => { const u = room.users.get(uid); return u ? u.lastSeen : 0; }));
       if (lastAdminSeen && now - lastAdminSeen > 90000) { room.adminLeftAt = lastAdminSeen; notifyRoom(room); }
     }
+    if (room.expiresAt && now > room.expiresAt) {
+      deleteRoom(code, 'room lifetime ended (creator-chosen TTL)');
+      continue;
+    }
     if (room.adminLeftAt && now - room.adminLeftAt > ADMIN_GRACE_MS) {
       deleteRoom(code, 'admin grace expired (no admin returned in 10 minutes)');
       continue;
@@ -274,8 +279,10 @@ const server = http.createServer(async (req, res) => {
       const code = newCode();
       const salt = crypto.randomBytes(16).toString('hex');
       const userId = crypto.randomUUID();
+      const ttlMin = [60, 180, 360].includes(parseInt(body.ttlMin, 10)) ? parseInt(body.ttlMin, 10) : 0;
       rooms.set(code, {
         code, name, salt, passwordHash: hashPassword(password, salt),
+        expiresAt: ttlMin ? Date.now() + ttlMin * 60000 : null,
         text: '', textUpdatedAt: null, files: new Map(), messages: [], voices: new Map(),
         users: new Map([[userId, { lastSeen: Date.now(), name: userName, avatar: userAvatar, color: avatarColor(userName), memberId: crypto.randomUUID().slice(0, 8) }]]),
         locked: false,
@@ -481,6 +488,25 @@ const server = http.createServer(async (req, res) => {
       room.locked = !!body.locked;
       touch(room, userId);
       return sendJson(res, 200, { ok: true, locked: room.locked });
+    }
+    // Seen receipts: member reports the newest message time they have seen
+    if (req.method === 'POST' && sub === 'seen') {
+      const body = await readJson(req, 16 * 1024).catch(() => ({}));
+      const u = room.users.get(userId);
+      const upTo = parseInt(body.upTo, 10) || 0;
+      if (u && upTo > (u.seenUpTo || 0)) { u.seenUpTo = upTo; notifyRoom(room); }
+      return sendJson(res, 200, { ok: true });
+    }
+    // Change own display name / avatar inside the room
+    if (req.method === 'POST' && sub === 'profile') {
+      const body = await readJson(req, 16 * 1024).catch(() => ({}));
+      const u = room.users.get(userId);
+      if (!u) return sendJson(res, 404, { error: 'انت مش في الغرفة' });
+      const name = String(body.name || '').trim().slice(0, 40);
+      if (name) { u.name = name; u.color = avatarColor(name); }
+      if (body.avatar !== undefined) u.avatar = cleanAvatar(body.avatar);
+      touch(room, userId);
+      return sendJson(res, 200, { ok: true, name: u.name, avatar: u.avatar });
     }
     // Typing indicator (expires by itself after 4s)
     if (req.method === 'POST' && sub === 'typing') {
