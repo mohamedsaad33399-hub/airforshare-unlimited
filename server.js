@@ -15,6 +15,19 @@ const HOST = '0.0.0.0';
 // Max file size in MB (free hosts have little RAM — raise only if your plan allows it)
 const MAX_FILE_MB = parseInt(process.env.MAX_FILE_MB || '100', 10);
 const MAX_FILE_BYTES = MAX_FILE_MB * 1024 * 1024;
+// Total storage cap per room (protects server RAM; files+voices live in memory)
+const MAX_ROOM_MB = parseInt(process.env.MAX_ROOM_MB || '500', 10);
+const MAX_ROOM_BYTES = MAX_ROOM_MB * 1024 * 1024;
+function roomStorageBytes(room) {
+  let total = 0;
+  for (const f of room.files.values()) if (!f.expiresAt || f.expiresAt > Date.now()) total += f.size || 0;
+  if (room.voices) for (const v of room.voices.values()) total += v.buffer ? v.buffer.length : 0;
+  return total;
+}
+function cleanExpireSec(v) {
+  const n = parseInt(v || '0', 10) || 0;
+  return n > 0 && n <= 86400 ? n : 0;
+}
 // A room with nobody online for this long is deleted (ms)
 const EMPTY_ROOM_TTL_MS = 5 * 60 * 1000;
 // Hard cap: a room never lives longer than this (ms) — safety net
@@ -65,13 +78,15 @@ function roomPublic(room, userId) {
     textUpdatedAt: room.textUpdatedAt,
     usersOnline: online.length,
     users: online.map(([uid, u]) => ({ name: u.name || 'ضيف', isAdmin: uid === room.adminUserId, avatar: u.avatar || '', color: u.color || avatarColor(u.name) })),
-    messages: room.messages || [],
+    messages: (room.messages || []).filter(mm => !mm.expiresAt || mm.expiresAt > Date.now()),
+    storageBytes: roomStorageBytes(room),
+    maxRoomMB: MAX_ROOM_MB,
     typing: [...(room.typing || new Map()).entries()].filter(([uid, t]) => uid !== userId && t.until > Date.now()).map(([, t]) => ({ name: t.name, avatar: t.avatar || '' })),
     pinned: room.pinnedMessageId ? (room.messages.find(mm => mm.id === room.pinnedMessageId) || null) : null,
     isAdmin,
     pending: isAdmin ? [...room.pending.values()].filter(p => p.status === 'pending').map(p => ({ requestId: p.requestId, name: p.name, avatar: p.avatar || '', color: avatarColor(p.name), createdAt: p.createdAt })) : [],
-    files: [...room.files.values()].map(f => ({
-      id: f.id, name: f.name, type: f.type, size: f.size, uploadedAt: f.uploadedAt, uploadedBy: f.uploadedBy || 'ضيف', uploadedByAvatar: f.uploadedByAvatar || '', uploadedByColor: f.uploadedByColor || avatarColor(f.uploadedBy),
+    files: [...room.files.values()].filter(f => !f.expiresAt || f.expiresAt > Date.now()).map(f => ({
+      id: f.id, name: f.name, type: f.type, size: f.size, uploadedAt: f.uploadedAt, expiresAt: f.expiresAt || null, uploadedBy: f.uploadedBy || 'ضيف', uploadedByAvatar: f.uploadedByAvatar || '', uploadedByColor: f.uploadedByColor || avatarColor(f.uploadedBy),
     })),
   };
 }
@@ -164,6 +179,18 @@ setInterval(() => {
   for (const [code, room] of rooms) {
     for (const [rid, p] of room.pending) {
       if (p.status === 'pending' && now - p.createdAt > 5 * 60 * 1000) room.pending.delete(rid);
+    }
+    // Self-destruct: expired messages and files vanish on their own
+    if (room.messages) {
+      for (let i = room.messages.length - 1; i >= 0; i--) {
+        if (room.messages[i].expiresAt && room.messages[i].expiresAt <= now) {
+          if (room.pinnedMessageId === room.messages[i].id) room.pinnedMessageId = null;
+          room.messages.splice(i, 1);
+        }
+      }
+    }
+    for (const [fid, f] of room.files) {
+      if (f.expiresAt && f.expiresAt <= now) { f.buffer = null; room.files.delete(fid); }
     }
     const online = [...room.users.values()].some(u => now - u.lastSeen < 60000);
     if (!online && now - room.lastActivity > EMPTY_ROOM_TTL_MS) {
@@ -305,7 +332,8 @@ const server = http.createServer(async (req, res) => {
         if (orig) replyTo = { id: orig.id, name: orig.name, text: orig.type === 'voice' ? '🎙️ ريكورد صوتي' : String(orig.text || '').slice(0, 120) };
       }
       if (room.typing) room.typing.delete(userId);
-      room.messages.push({ id: crypto.randomUUID(), userId, name: sender ? sender.name : 'ضيف', avatar: sender ? (sender.avatar || '') : '', color: sender ? (sender.color || avatarColor(sender.name)) : avatarColor('ضيف'), text, time: Date.now(), type: 'text', reactions: {}, replyTo });
+      const expireSec = cleanExpireSec(body.expireSec);
+      room.messages.push({ id: crypto.randomUUID(), userId, name: sender ? sender.name : 'ضيف', avatar: sender ? (sender.avatar || '') : '', color: sender ? (sender.color || avatarColor(sender.name)) : avatarColor('ضيف'), text, time: Date.now(), type: 'text', reactions: {}, replyTo, expiresAt: expireSec ? Date.now() + expireSec * 1000 : null });
       if (room.messages.length > 200) room.messages.splice(0, room.messages.length - 200);
       touch(room, userId);
       return sendJson(res, 200, { ok: true });
@@ -344,6 +372,35 @@ const server = http.createServer(async (req, res) => {
       if (list.length) msg.reactions[emoji] = list; else delete msg.reactions[emoji];
       touch(room, userId);
       return sendJson(res, 200, { ok: true, reactions: msg.reactions });
+    }
+    // Edit own message (text only)
+    if (req.method === 'POST' && sub.startsWith('messages/') && sub.endsWith('/edit')) {
+      const msgId = sub.split('/')[1];
+      const body = await readJson(req, 64 * 1024);
+      const text = String(body.text || '').trim().slice(0, 2000);
+      const msg = room.messages.find(mm => mm.id === msgId);
+      if (!msg || msg.deleted) return sendJson(res, 404, { error: 'الرسالة مش موجودة' });
+      if (msg.userId !== userId) return sendJson(res, 403, { error: 'تقدر تعدل رسايلك انت بس' });
+      if (msg.type !== 'text') return sendJson(res, 400, { error: 'الريكوردات ما بتتعدلش' });
+      if (!text) return sendJson(res, 400, { error: 'اكتب الرسالة الأول' });
+      msg.text = text; msg.edited = true;
+      touch(room, userId);
+      return sendJson(res, 200, { ok: true });
+    }
+    // Delete a message (own, or admin deleting anyone's) — leaves a tombstone
+    if (req.method === 'POST' && sub.startsWith('messages/') && sub.endsWith('/delete')) {
+      const msgId = sub.split('/')[1];
+      const msg = room.messages.find(mm => mm.id === msgId);
+      if (!msg) return sendJson(res, 404, { error: 'الرسالة مش موجودة' });
+      if (msg.userId !== userId && userId !== room.adminUserId) return sendJson(res, 403, { error: 'تقدر تمسح رسايلك انت بس' });
+      if (msg.type === 'voice' && msg.voiceId && room.voices.has(msg.voiceId)) {
+        room.voices.get(msg.voiceId).buffer = null;
+        room.voices.delete(msg.voiceId);
+      }
+      msg.deleted = true; msg.text = ''; msg.reactions = {}; msg.replyTo = null;
+      if (room.pinnedMessageId === msg.id) room.pinnedMessageId = null;
+      touch(room, userId);
+      return sendJson(res, 200, { ok: true });
     }
     // Typing indicator (expires by itself after 4s)
     if (req.method === 'POST' && sub === 'typing') {
@@ -395,9 +452,11 @@ const server = http.createServer(async (req, res) => {
         req.on('error', resolve);
       });
       if (tooBig) return sendJson(res, 413, { error: `الملف أكبر من الحد المسموح بيه (${MAX_FILE_MB} ميجا)` });
+      if (roomStorageBytes(room) + size > MAX_ROOM_BYTES) return sendJson(res, 413, { error: `مساحة الغرفة خلصت (${MAX_ROOM_MB} ميجا) — امسح ملفات قديمة الأول يا دولي` });
       const id = crypto.randomUUID();
       const uploader = room.users.get(userId);
-      room.files.set(id, { id, name: fileName.slice(0, 200), type: fileType, size, buffer: Buffer.concat(chunks), uploadedAt: Date.now(), uploadedBy: uploader ? uploader.name : 'ضيف', uploadedByAvatar: uploader ? (uploader.avatar || '') : '', uploadedByColor: uploader ? (uploader.color || avatarColor(uploader.name)) : avatarColor('ضيف') });
+      const fileExpireSec = cleanExpireSec(req.headers['x-expire-sec']);
+      room.files.set(id, { id, name: fileName.slice(0, 200), type: fileType, size, buffer: Buffer.concat(chunks), uploadedAt: Date.now(), expiresAt: fileExpireSec ? Date.now() + fileExpireSec * 1000 : null, uploadedBy: uploader ? uploader.name : 'ضيف', uploadedByAvatar: uploader ? (uploader.avatar || '') : '', uploadedByColor: uploader ? (uploader.color || avatarColor(uploader.name)) : avatarColor('ضيف') });
       touch(room, userId);
       console.log(`[upload] ${code} — ${fileName} (${size} bytes)`);
       return sendJson(res, 201, { ok: true, id, size });
@@ -417,8 +476,9 @@ const server = http.createServer(async (req, res) => {
       const file = room.files.get(id);
       if (!file) return sendJson(res, 404, { error: 'الملف مش موجود' });
       touch(room, userId);
+      const inline = url.searchParams.get('inline') === '1';
       return serveBuffer(req, res, file.buffer, file.type || 'application/octet-stream', {
-        'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`,
+        'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(file.name)}`,
       });
     }
     // Delete a file
