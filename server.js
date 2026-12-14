@@ -91,8 +91,9 @@ function roomPublic(room, userId) {
     })),
   };
 }
-function touch(room, userId) {
+function touch(room, userId, silent) {
   room.lastActivity = Date.now();
+  if (!silent) notifyRoom(room);
   if (userId && room.users.has(userId)) { const prev = room.users.get(userId); room.users.set(userId, { lastSeen: Date.now(), name: prev.name || 'ضيف', avatar: prev.avatar || '', color: prev.color || avatarColor(prev.name), memberId: prev.memberId || crypto.randomUUID().slice(0, 8) }); }
 }
 // Avatar color: deterministic per name, from a fixed palette
@@ -161,9 +162,15 @@ function buildZip(files) {
   end.writeUInt32LE(centralBuf.length, 12); end.writeUInt32LE(offset, 16);
   return Buffer.concat([...chunks, centralBuf, end]);
 }
+// Instant updates (SSE): every mutation pings connected members, who re-poll at once
+function notifyRoom(room) {
+  if (!room.subscribers) return;
+  for (const res of room.subscribers) { try { res.write('data: update\n\n'); } catch (e) {} }
+}
 function deleteRoom(code, reason) {
   const room = rooms.get(code);
   if (!room) return;
+  if (room.subscribers) { for (const res of room.subscribers) { try { res.end(); } catch (e) {} } room.subscribers.clear(); }
   // Wipe file buffers explicitly so nothing lingers in memory
   for (const f of room.files.values()) f.buffer = null;
   room.files.clear();
@@ -280,6 +287,7 @@ const server = http.createServer(async (req, res) => {
       const name = String(body.name || 'ضيف').slice(0, 40) || 'ضيف';
       room.pending.set(requestId, { requestId, userId: newUserId, name, avatar: cleanAvatar(body.avatar), status: 'pending', createdAt: Date.now() });
       room.lastActivity = Date.now();
+      notifyRoom(room);
       return sendJson(res, 200, { pending: true, requestId, userId: newUserId });
     }
     // Check a join request's status (pending / approved / rejected)
@@ -300,8 +308,19 @@ const server = http.createServer(async (req, res) => {
 
     // Poll state + heartbeat
     if (req.method === 'GET' && sub === 'state') {
-      touch(room, userId);
+      touch(room, userId, true);
       return sendJson(res, 200, roomPublic(room, userId));
+    }
+    // Instant-update stream (Server-Sent Events); client re-polls on each ping
+    if (req.method === 'GET' && sub === 'events') {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive', 'X-Accel-Buffering': 'no' });
+      res.write(': connected\n\n');
+      if (!room.subscribers) room.subscribers = new Set();
+      room.subscribers.add(res);
+      touch(room, userId, true);
+      const hb = setInterval(() => { try { res.write(': hb\n\n'); } catch (e) {} }, 25000);
+      req.on('close', () => { clearInterval(hb); if (room.subscribers) room.subscribers.delete(res); });
+      return;
     }
     // Approve / reject a join request — admin only
     if (req.method === 'POST' && sub.startsWith('pending/')) {
@@ -315,6 +334,7 @@ const server = http.createServer(async (req, res) => {
         p.status = 'approved';
         room.users.set(p.userId, { lastSeen: Date.now(), name: p.name || 'ضيف', avatar: p.avatar || '', color: avatarColor(p.name), memberId: crypto.randomUUID().slice(0, 8) });
         room.lastActivity = Date.now();
+        notifyRoom(room);
         return sendJson(res, 200, { ok: true, approved: true });
       }
       if (action === 'reject') {
@@ -430,6 +450,7 @@ const server = http.createServer(async (req, res) => {
       const u = room.users.get(userId);
       if (!room.typing) room.typing = new Map();
       room.typing.set(userId, { name: u ? u.name : 'ضيف', avatar: u ? (u.avatar || '') : '', until: Date.now() + 6000 });
+      notifyRoom(room);
       return sendJson(res, 200, { ok: true });
     }
     // Pin / unpin a message — admin only (messageId null = unpin)
@@ -489,7 +510,7 @@ const server = http.createServer(async (req, res) => {
       const files = [...room.files.values()].filter(f => f.buffer);
       if (!files.length) return sendJson(res, 404, { error: 'مفيش ملفات في الغرفة' });
       const zip = buildZip(files);
-      touch(room, userId);
+      touch(room, userId, true);
       res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': zip.length, 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(room.name + '.zip')}` });
       return res.end(zip);
     }
@@ -498,7 +519,7 @@ const server = http.createServer(async (req, res) => {
       const id = sub.split('/')[1];
       const file = room.files.get(id);
       if (!file) return sendJson(res, 404, { error: 'الملف مش موجود' });
-      touch(room, userId);
+      touch(room, userId, true);
       const inline = url.searchParams.get('inline') === '1';
       return serveBuffer(req, res, file.buffer, file.type || 'application/octet-stream', {
         'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(file.name)}`,
@@ -524,6 +545,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true, deleted: true, usersOnline: 0 });
       }
       room.lastActivity = Date.now();
+      notifyRoom(room);
       return sendJson(res, 200, { ok: true, usersOnline: room.users.size });
     }
     // End session NOW — admin only; deletes the room, its text and ALL files immediately
