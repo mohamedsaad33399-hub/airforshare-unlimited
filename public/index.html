@@ -355,6 +355,14 @@
   .grace-banner { position: sticky; top: 8px; z-index: 39; background: #f59e0b; color: #3a2403; font-weight: 800; text-align: center; border-radius: 12px; padding: 10px; margin-bottom: 10px; }
   .resume-box { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
   .resume-box button:first-child { flex: 1; }
+  .mention { background: var(--chip-mine-bg); border-radius: 6px; padding: 0 5px; font-weight: 900; }
+  .mention-me { outline: 2px solid var(--accent-strong); }
+  .note-box { margin-top: 10px; background: var(--pinned-bg); color: var(--pinned-text); border: var(--pinned-border); border-radius: 14px; padding: 10px 12px; }
+  .note-box textarea { width: 100%; min-height: 56px; resize: vertical; background: transparent; border: none; color: inherit; font-family: inherit; font-size: 15px; font-weight: 700; outline: none; }
+  .note-meta { font-size: 12px; opacity: 0.75; font-weight: 700; }
+  .viewer-banner { background: var(--warn-bg); color: var(--warn-text); border: var(--warn-border); font-weight: 800; text-align: center; border-radius: 12px; padding: 10px; margin-bottom: 10px; }
+  .mention-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .mention-list button { margin: 0; padding: 8px 14px; font-size: 14px; min-height: 40px; }
   .lightbox { position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,0.92); display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 12px; }
   .lightbox img { max-width: 94vw; max-height: 80vh; border-radius: 14px; box-shadow: 0 20px 60px rgba(0,0,0,0.6); }
   .lightbox .lb-row { display: flex; gap: 10px; align-items: center; color: #fff; font-weight: 800; }
@@ -431,6 +439,7 @@
   <!-- Home -->
   <div id="home" class="card">
     <div id="resumeBox" class="resume-box hidden"><button onclick="resumeRoom()">↩️ ارجع لغرفتك</button><button class="secondary" onclick="forgetSession()" title="انسَ الغرفة دي">✖</button></div>
+    <div id="templateBox" class="resume-box hidden"><button class="secondary" onclick="createFromTemplate()">🔁 اعمل غرفة الشغل اليومية</button></div>
     <div class="tabs">
       <button id="tabCreate" class="active" onclick="showTab('create')">اعمل غرفة جديدة</button>
       <button id="tabJoin" onclick="showTab('join')">ادخل غرفة موجودة</button>
@@ -448,6 +457,8 @@
       <input id="createPass2" type="password" placeholder="اكتبها تاني">
       <label>عمر الغرفة ⏰</label>
       <select id="createTtl" style="width:100%;"><option value="0">لحد ما أقفلها بنفسي</option><option value="60">ساعة واحدة وتتمسح لوحدها</option><option value="180">3 ساعات وتتمسح لوحدها</option><option value="360">6 ساعات وتتمسح لوحدها</option></select>
+      <label>باسورد مشاهدة بس 👀 (اختياري — يقرأ وينزّل بس ما يبعتش)</label>
+      <input id="createViewerPass" type="password" placeholder="سيبه فاضي لو مش محتاجه">
       <div class="row"><button onclick="createRoom()">اعمل الغرفة وادخل</button></div>
     </div>
     <div id="paneJoin" class="hidden">
@@ -469,6 +480,7 @@
   <div id="room" class="card hidden">
     <div id="connBanner" class="conn-banner hidden">📶 الاتصال مقطوع يا دولي — بنحاول نوصل تاني...</div>
     <div id="graceBanner" class="grace-banner hidden"></div>
+    <div id="viewerBanner" class="viewer-banner hidden">👀 انت في وضع المشاهدة بس — تقرأ وتنزّل، بس ما تبعتش</div>
     <h2 id="roomTitle" style="margin:0 0 4px;"></h2><span id="adminBadge" class="admin-badge hidden">👑 أنت مسؤول الغرفة</span>
     <p class="muted">ابعت الكود والباسورد لزمايلك بس — متنشرهومش في أي حتة عامة.</p>
     <div id="pendingBox" class="pending-box hidden"><b>🔔 ناس مستنية تدخل، وافق أو ارفض:</b><div id="pendingList"></div></div>
@@ -487,6 +499,7 @@
     <p class="muted" id="onlineNames"></p>
     <div class="room-grid">
     <div class="room-col">
+    <div class="note-box"><div class="note-meta">📝 نوتة الغرفة المشتركة <span id="noteMeta"></span></div><textarea id="roomNote" placeholder="اكتب هنا أي حاجة للفريق كله... أرقام طلبات، مهام، عناوين" oninput="noteChanged()"></textarea></div>
     <label>الشات 💬 — كل رسالة وملف بيبان باسم اللي بعتها</label>
     <input id="chatSearch" class="search-input" placeholder="🔎 دوّر في الشات..." oninput="rerender()">
     <div id="pinnedBar" class="pinned-bar hidden"></div>
@@ -494,7 +507,8 @@
     <p id="typingLine" class="typing-line"></p>
     <div id="replyBar" class="reply-bar hidden"><span id="replyLabel"></span><button type="button" class="secondary" onclick="cancelReply()">إلغاء الرد</button></div>
     <div class="expire-row"><label>⏰ المسح الذاتي للرسالة:</label><select id="chatExpire"><option value="0">من غير مسح ذاتي</option><option value="60">تتمسح بعد دقيقة</option><option value="600">تتمسح بعد 10 دقايق</option><option value="3600">تتمسح بعد ساعة</option></select></div>
-    <div class="row" style="margin-top:10px;"><button id="micBtn" class="mic-btn" onclick="toggleRecord()" title="سجل ريكورد">🎤</button><input id="chatInput" placeholder="اكتب رسالتك..." style="flex:1;"><button onclick="sendMessage()">ابعت ➤</button></div>
+    <div id="mentionList" class="mention-list hidden"></div>
+    <div class="row" style="margin-top:10px;"><button id="micBtn" class="mic-btn" onclick="toggleRecord()" title="سجل ريكورد">🎤</button><input id="chatInput" placeholder="اكتب رسالتك... (@ عشان تنادي حد)" style="flex:1;"><button id="sendBtn" onclick="sendMessage()">ابعت ➤</button></div>
     <p id="recHint" class="muted" style="display:none;">🔴 بيسجل دلوقتي... <span id="recTime">0:00</span> — دوس 🎤 تاني عشان تبعت، أو <a href="#" onclick="cancelRecord(); return false;">إلغاء</a></p>
     </div>
     <div class="room-col">
@@ -543,7 +557,7 @@ function setTheme(t) {
   if (meta) meta.setAttribute('content', THEME_COLORS[t]);
 }
 try { setTheme(localStorage.getItem('ab3t-theme') || 'poster'); } catch (e) { setTheme('poster'); }
-let code = '', password = '', userId = '', pollTimer = null, lastText = '', uploading = false, isAdmin = false, isCreator = false, requestTimer = null, roomLocked = false, graceEndsAt = null;
+let code = '', password = '', userId = '', pollTimer = null, lastText = '', uploading = false, isAdmin = false, isCreator = false, requestTimer = null, roomLocked = false, graceEndsAt = null, myRole = 'member', myName = '', lastUsers = [];
 let lastMsgCount = null, lastFileCount = null, unreadCount = 0;
 let createAvatar = '', joinAvatar = '';
 const AVATAR_CHOICES = ['😀','😎','🦁','🐼','🦊','🐯','🦄','🐸','🐵','👑','🤖','👻','💪','🔥','⚡','🌙','☕','🚀','🎸','⚽'];
@@ -593,10 +607,12 @@ async function createRoom() {
   err.textContent = '';
   try {
     const ttlMin = parseInt(document.getElementById('createTtl').value || '0', 10);
-    const r = await fetch('/api/rooms', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ name, password: p1, userName, avatar: createAvatar, ttlMin }) });
+    const viewerPassword = document.getElementById('createViewerPass').value;
+    const r = await fetch('/api/rooms', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ name, password: p1, userName, avatar: createAvatar, ttlMin, viewerPassword }) });
     const d = await r.json();
     if (!r.ok) { err.textContent = d.error || 'حصلت مشكلة'; return; }
     isAdmin = !!d.isAdmin;
+    try { localStorage.setItem('ab3t-template', JSON.stringify({ name, password: p1, viewerPassword, ttlMin, userName, avatar: createAvatar })); } catch (e) {}
     enterRoom(d.code, p1, d.userId, name);
     confetti();
   } catch (e) { err.textContent = 'مش عارف أوصل للسيرفر'; }
@@ -709,6 +725,19 @@ function renderState(d) {
   }
   roomLocked = !!d.locked;
   isCreator = !!d.isCreator;
+  myRole = d.myRole || 'member';
+  lastUsers = d.users || [];
+  const meUser = lastUsers.find(u => u.isMe);
+  if (meUser) myName = meUser.name;
+  const isViewer = myRole === 'viewer';
+  document.getElementById('viewerBanner').classList.toggle('hidden', !isViewer);
+  document.getElementById('chatInput').disabled = isViewer;
+  document.getElementById('sendBtn').disabled = isViewer;
+  document.getElementById('micBtn').disabled = isViewer;
+  document.getElementById('roomNote').disabled = isViewer;
+  const noteEl = document.getElementById('roomNote');
+  if (document.activeElement !== noteEl && noteEl.value !== (d.text || '')) noteEl.value = d.text || '';
+  document.getElementById('noteMeta').textContent = d.textUpdatedBy ? '— آخر تعديل: ' + d.textUpdatedBy : '';
   graceEndsAt = d.graceEndsAt || null;
   updateGraceBanner();
   document.getElementById('adminBadge').textContent = isCreator ? '👑 أنت مسؤول الغرفة' : '⭐ أنت مسؤول مشارك';
@@ -723,7 +752,7 @@ function renderState(d) {
       div.className = 'pending-item';
       div.appendChild(avatarEl(p.avatar, p.color, p.name));
       const nm = document.createElement('span');
-      nm.className = 'name'; nm.textContent = p.name || 'ضيف';
+      nm.className = 'name'; nm.textContent = (p.name || 'ضيف') + (p.role === 'viewer' ? ' 👀 (مشاهدة بس)' : '');
       const ok = document.createElement('button');
       ok.textContent = '✅ قبول'; ok.className = 'ok-btn';
       ok.onclick = () => decideRequest(p.requestId, 'approve');
@@ -742,7 +771,7 @@ function renderState(d) {
     on.appendChild(t);
     d.users.forEach((u, i) => {
       on.appendChild(avatarEl(u.avatar, u.color, u.name));
-      const nm = document.createElement('span'); nm.textContent = ' ' + u.name + (u.isCreator ? ' 👑' : u.isAdmin ? ' ⭐' : '') + (i < d.users.length - 1 ? '، ' : '');
+      const nm = document.createElement('span'); nm.textContent = ' ' + u.name + (u.isCreator ? ' 👑' : u.isAdmin ? ' ⭐' : u.role === 'viewer' ? ' 👀' : '') + (i < d.users.length - 1 ? '، ' : '');
       on.appendChild(nm);
       if (isCreator && !u.isCreator && u.memberId) {
         const pb = document.createElement('button'); pb.className = 'kick-btn';
@@ -891,12 +920,13 @@ function renderState(d) {
   else if (sortMode === 'big') shownFiles.sort((a, b) => b.size - a.size);
   else if (sortMode === 'small') shownFiles.sort((a, b) => a.size - b.size);
   else if (sortMode === 'name') shownFiles.sort((a, b) => a.name.localeCompare(b.name));
+  if (d.pinnedFileId) shownFiles.sort((a, b) => (b.id === d.pinnedFileId) - (a.id === d.pinnedFileId));
   if (!shownFiles.length) { list.innerHTML = '<p class="muted">مفيش ملفات مطابقة لبحثك 🔎</p>'; return; }
   shownFiles.forEach(f => {
     const div = document.createElement('div');
     div.className = 'file';
     div.innerHTML = '<span class="name"></span><span class="size"></span>';
-    div.querySelector('.name').textContent = fileIcon(f) + ' ' + (f.uploadedByAvatar ? f.uploadedByAvatar + ' ' : '') + f.name + ' — ' + (f.uploadedBy || 'ضيف');
+    div.querySelector('.name').textContent = (d.pinnedFileId === f.id ? '📌 ' : '') + fileIcon(f) + ' ' + (f.uploadedByAvatar ? f.uploadedByAvatar + ' ' : '') + f.name + ' — ' + (f.uploadedBy || 'ضيف');
     div.querySelector('.size').textContent = fmtSize(f.size);
     const fileUrl = '/api/rooms/' + encodeURIComponent(code) + '/files/' + encodeURIComponent(f.id) + '?password=' + encodeURIComponent(password) + '&userId=' + encodeURIComponent(userId);
     if (f.type && f.type.indexOf('image/') === 0) {
@@ -922,7 +952,14 @@ function renderState(d) {
       await fetch('/api/rooms/' + encodeURIComponent(code) + '/files/' + encodeURIComponent(f.id), { method: 'DELETE', headers: {'x-password': password, 'x-user-id': userId} });
       poll();
     };
-    div.appendChild(a); div.appendChild(del);
+    div.appendChild(a);
+    if (isAdmin) {
+      const pinF = document.createElement('button'); pinF.className = 'secondary'; pinF.textContent = d.pinnedFileId === f.id ? '📌 مثبت' : '📌';
+      pinF.title = d.pinnedFileId === f.id ? 'شيل التثبيت' : 'ثبت الملف ده فوق';
+      pinF.onclick = () => pinFile(f.id);
+      div.appendChild(pinF);
+    }
+    if (myRole !== 'viewer') div.appendChild(del);
     if (f.type && f.type.indexOf('video/') === 0) {
       const vid = document.createElement('video');
       vid.className = 'file-video'; vid.controls = true; vid.preload = 'metadata';
@@ -958,6 +995,29 @@ async function sendMessage() {
   poll();
 }
 document.getElementById('chatInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendMessage(); });
+document.getElementById('chatInput').addEventListener('input', (e) => {
+  const box = document.getElementById('mentionList');
+  const val = e.target.value;
+  const at = val.lastIndexOf('@');
+  if (at === -1 || val.slice(at).includes(' ') && !lastUsers.some(u => val.slice(at + 1).startsWith(u.name))) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+  const q = val.slice(at + 1);
+  const matches = lastUsers.filter(u => !u.isMe && u.name.includes(q));
+  if (!matches.length) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+  box.innerHTML = '';
+  matches.forEach(u => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'secondary';
+    b.textContent = (u.avatar ? u.avatar + ' ' : '') + '@' + u.name;
+    b.onclick = () => {
+      const inp = document.getElementById('chatInput');
+      inp.value = val.slice(0, at) + '@' + u.name + ' ';
+      box.classList.add('hidden'); box.innerHTML = '';
+      inp.focus();
+    };
+    box.appendChild(b);
+  });
+  box.classList.remove('hidden');
+});
 
 async function reactMessage(msgId, emoji) {
   await fetch('/api/rooms/' + encodeURIComponent(code) + '/messages/' + encodeURIComponent(msgId) + '/react', { method: 'POST', headers: {'Content-Type':'application/json','x-password': password,'x-user-id': userId}, body: JSON.stringify({ emoji }) });
@@ -1124,6 +1184,33 @@ function toast(msg) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove('show'), 3400);
 }
+let noteTimer = null;
+function noteChanged() {
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(async () => {
+    const text = document.getElementById('roomNote').value;
+    await fetch('/api/rooms/' + encodeURIComponent(code) + '/text', { method: 'POST', headers: {'Content-Type':'application/json','x-password': password,'x-user-id': userId}, body: JSON.stringify({ text }) }).catch(() => {});
+  }, 800);
+}
+async function pinFile(fileId) {
+  const r = await fetch('/api/rooms/' + encodeURIComponent(code) + '/pin-file', { method: 'POST', headers: {'Content-Type':'application/json','x-password': password,'x-user-id': userId}, body: JSON.stringify({ fileId }) });
+  if (!r.ok) { const d = await r.json().catch(() => ({})); toast('❌ ' + (d.error || 'معرفتش أثبت الملف')); }
+  poll();
+}
+async function createFromTemplate() {
+  let t = null;
+  try { t = JSON.parse(localStorage.getItem('ab3t-template') || 'null'); } catch (e) {}
+  if (!t) { toast('لسه مفيش قالب — اعمل غرفة مرة وهيتحفظ'); return; }
+  try {
+    const r = await fetch('/api/rooms', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ name: t.name, password: t.password, userName: t.userName, avatar: t.avatar, ttlMin: t.ttlMin || 0, viewerPassword: t.viewerPassword || '' }) });
+    const d = await r.json();
+    if (!r.ok) { toast('❌ ' + (d.error || 'حصلت مشكلة')); return; }
+    isAdmin = true;
+    enterRoom(d.code, t.password, d.userId, t.name);
+    confetti();
+    toast('🔁 غرفة الشغل جاهزة — الكود: ' + d.code);
+  } catch (e) { toast('📶 مش عارف أوصل للسيرفر'); }
+}
 let lastSeenReported = 0;
 function reportSeen(d) {
   if (document.hidden) return;
@@ -1187,7 +1274,24 @@ function linkify(el, text) {
       const a = document.createElement('a');
       a.href = part; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = part;
       el.appendChild(a);
-    } else if (part) el.appendChild(document.createTextNode(part));
+    } else if (part) {
+      const names = lastUsers.map(u => u.name).filter(Boolean).sort((x, y) => y.length - x.length);
+      let rest = part;
+      while (rest) {
+        let bestIdx = -1, bestName = '';
+        for (const n of names) {
+          const idx = rest.indexOf('@' + n);
+          if (idx !== -1 && (bestIdx === -1 || idx < bestIdx)) { bestIdx = idx; bestName = n; }
+        }
+        if (bestIdx === -1) { el.appendChild(document.createTextNode(rest)); break; }
+        if (bestIdx > 0) el.appendChild(document.createTextNode(rest.slice(0, bestIdx)));
+        const sp = document.createElement('span');
+        sp.className = 'mention' + (bestName === myName ? ' mention-me' : '');
+        sp.textContent = '@' + bestName;
+        el.appendChild(sp);
+        rest = rest.slice(bestIdx + bestName.length + 1);
+      }
+    }
   });
 }
 let lbList = [], lbIdx = 0;
@@ -1288,7 +1392,14 @@ function checkNotify(d, msgs) {
   const fileCount = (d.files || []).length;
   if (lastMsgCount === null) { lastMsgCount = msgs.length; lastFileCount = fileCount; return; }
   let fresh = 0;
-  if (msgs.length > lastMsgCount) fresh += msgs.slice(lastMsgCount).filter(m => m.userId !== userId).length;
+  const freshMsgs = msgs.length > lastMsgCount ? msgs.slice(lastMsgCount).filter(m => m.userId !== userId) : [];
+  fresh += freshMsgs.length;
+  const mentioned = myName && freshMsgs.some(m => (m.text || '').includes('@' + myName));
+  if (mentioned) {
+    toast('📣 حد ناداك في الغرفة يا دولي');
+    beep(); setTimeout(beep, 250); setTimeout(beep, 500);
+    if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
+  }
   if (fileCount > lastFileCount) fresh += fileCount - lastFileCount;
   lastMsgCount = msgs.length; lastFileCount = fileCount;
   if (fresh > 0 && (document.hidden || !document.hasFocus())) {
@@ -1452,6 +1563,7 @@ async function endSession() {
   forgetSession(code);
   clearInterval(pollTimer); await showModal({ icon: '✅', title: 'الجلسة خلصت', body: 'كل حاجة اتمسحت خلاص يا دولي.' }); location.reload();
 }
+try { if (localStorage.getItem('ab3t-template')) document.getElementById('templateBox').classList.remove('hidden'); } catch (e) {}
 try {
   const sess = latestSession();
   if (sess && sess.code) {
