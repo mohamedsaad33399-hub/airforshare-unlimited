@@ -449,6 +449,8 @@
       <div class="row"><input id="createPass" type="password" placeholder="4 حروف أقل حاجة" style="flex:1;"><button type="button" class="secondary" onclick="genPassword()" title="اقترح باسورد قوي">🎲 باسورد قوي</button></div>
       <label>أكّد الباسورد</label>
       <input id="createPass2" type="password" placeholder="اكتبها تاني">
+      <label>عمر الغرفة ⏰</label>
+      <select id="createTtl" style="width:100%;"><option value="0">لحد ما أقفلها بنفسي</option><option value="60">ساعة واحدة وتتمسح لوحدها</option><option value="180">3 ساعات وتتمسح لوحدها</option><option value="360">6 ساعات وتتمسح لوحدها</option></select>
       <div class="row"><button onclick="createRoom()">اعمل الغرفة وادخل</button></div>
     </div>
     <div id="paneJoin" class="hidden">
@@ -479,6 +481,7 @@
       <button class="secondary" onclick="copyInvite()">🔗 انسخ لينك الدعوة</button>
       <button class="secondary" onclick="copyInviteWhats()">💬 انسخ دعوة واتساب</button>
       <button class="secondary" id="soundBtn" onclick="toggleSound()">🔔 التنبيه شغال</button>
+      <button class="secondary" onclick="changeProfile()">🔤 غيّر اسمك</button>
       <button class="secondary hidden" id="lockBtn" onclick="toggleLock()">🔓 اقفل باب الغرفة</button>
       <button class="secondary" onclick="leaveRoom()">اخرج من الغرفة</button>
       <button id="endBtn" class="danger hidden" onclick="endSession()">قفل الجلسة وامسح كل حاجة</button>
@@ -503,6 +506,7 @@
     <div class="expire-row"><label>⏰ المسح الذاتي للملفات:</label><select id="fileExpire"><option value="0">من غير مسح ذاتي</option><option value="60">تتمسح بعد دقيقة</option><option value="600">تتمسح بعد 10 دقايق</option><option value="3600">تتمسح بعد ساعة</option></select></div>
     <div id="drop" class="drop">اسحب الملفات هنا، أو الصق صورة بـ Ctrl+V، أو <button type="button" class="secondary" style="margin:0 6px;" onclick="document.getElementById('fileInput').click()">اختار من موبايلك</button><button type="button" class="secondary" style="margin:0 6px;" onclick="document.getElementById('camInput').click()">📷 صوّر وارفع</button><input id="fileInput" type="file" multiple class="hidden"><input id="camInput" type="file" accept="image/*" capture="environment" class="hidden"></div>
     <div id="upProgress" class="up-progress"><span id="upLabel"></span><div class="up-bar"><div id="upFill" class="up-fill"></div></div></div>
+    <div class="expire-row"><label>🗂️ ترتيب الملفات:</label><select id="fileSort" onchange="rerender()"><option value="new">الأحدث الأول</option><option value="old">الأقدم الأول</option><option value="big">الأكبر حجمًا</option><option value="small">الأصغر حجمًا</option><option value="name">بالاسم</option></select></div>
     <input id="fileSearch" class="search-input" placeholder="🔎 دوّر في الملفات..." oninput="rerender()">
     <div id="storageMeter" class="storage-meter hidden"><span id="storageLabel"></span><div class="up-bar"><div id="storageFill" class="up-fill"></div></div></div>
     <a id="zipBtn" class="zip-btn hidden" href="#" download target="_blank" rel="noopener">📦 نزّل كل الملفات مرة واحدة (ZIP)</a>
@@ -591,7 +595,8 @@ async function createRoom() {
   if (p1 !== p2) { err.textContent = 'الباسورد والتأكيد مش زي بعض'; return; }
   err.textContent = '';
   try {
-    const r = await fetch('/api/rooms', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ name, password: p1, userName, avatar: createAvatar }) });
+    const ttlMin = parseInt(document.getElementById('createTtl').value || '0', 10);
+    const r = await fetch('/api/rooms', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ name, password: p1, userName, avatar: createAvatar, ttlMin }) });
     const d = await r.json();
     if (!r.ok) { err.textContent = d.error || 'حصلت مشكلة'; return; }
     isAdmin = !!d.isAdmin;
@@ -654,9 +659,18 @@ function enterRoom(c, p, uid, name) {
   document.getElementById('roomTitle').textContent = 'غرفة: ' + name;
   lastText = ''; lastMsgCount = null; lastFileCount = null; unreadCount = 0;
   cancelReply(); soundLabel();
+  lastSeenReported = 0;
   pollTimer = setInterval(poll, 3000);
   connectEvents();
   poll();
+  if (pendingShared) {
+    const ps = pendingShared; pendingShared = null;
+    setTimeout(async () => {
+      if (ps.files.length) await uploadFiles(ps.files);
+      if (ps.text) { document.getElementById('chatInput').value = ps.text; }
+      toast('📤 المشاركة اترفعت في الغرفة يا دولي');
+    }, 800);
+  }
 }
 let evtSource = null, evtDebounce = null;
 function connectEvents() {
@@ -681,6 +695,7 @@ async function poll() {
     }
     lastState = d;
     pollFails = 0;
+    reportSeen(d);
     document.getElementById('connBanner').classList.add('hidden');
     renderState(d);
   } catch (e) {
@@ -722,7 +737,7 @@ function renderState(d) {
       pl.appendChild(div);
     });
   } else if (pb) { pb.classList.add('hidden'); pl.innerHTML = ''; }
-  document.getElementById('onlineLine').textContent = 'اللي موجودين دلوقتي: ' + (d.usersOnline || 0) + (roomLocked ? ' — 🔐 الباب مقفول، مفيش دخول جديد' : '');
+  document.getElementById('onlineLine').textContent = 'اللي موجودين دلوقتي: ' + (d.usersOnline || 0) + (roomLocked ? ' — 🔐 الباب مقفول، مفيش دخول جديد' : '') + (d.expiresAt ? ' — ⏰ الغرفة هتتمسح لوحدها الساعة ' + new Date(d.expiresAt).toLocaleTimeString('ar-EG', {hour:'2-digit', minute:'2-digit'}) : '');
   if (d.users && d.users.length) {
     const on = document.getElementById('onlineNames');
     on.innerHTML = '';
@@ -751,7 +766,8 @@ function renderState(d) {
   const chatQ = (document.getElementById('chatSearch').value || '').trim().toLowerCase();
   const allMsgs = d.messages || [];
   const msgs = chatQ ? allMsgs.filter(m => ((m.text || '') + ' ' + (m.name || '')).toLowerCase().includes(chatQ)) : allMsgs;
-  const sig = chatQ + '#' + (d.pinned ? d.pinned.id : '') + '#' + isAdmin + '#' + msgs.map(m => m.id + '|' + (m.text || '') + '|' + (m.replyTo ? m.replyTo.id : '') + '|' + (m.edited ? 'e' : '') + (m.deleted ? 'd' : '') + '|' + (m.expiresAt ? Math.ceil((m.expiresAt - Date.now()) / 10000) : '') + '|' + JSON.stringify(m.reactions || {})).join('~');
+  const seenSig = (d.users || []).map(u => u.memberId + ':' + (u.seenUpTo || 0)).join(',');
+  const sig = chatQ + '#' + seenSig + '#' + (d.pinned ? d.pinned.id : '') + '#' + isAdmin + '#' + msgs.map(m => m.id + '|' + (m.text || '') + '|' + (m.replyTo ? m.replyTo.id : '') + '|' + (m.edited ? 'e' : '') + (m.deleted ? 'd' : '') + '|' + (m.expiresAt ? Math.ceil((m.expiresAt - Date.now()) / 10000) : '') + '|' + JSON.stringify(m.reactions || {})).join('~');
   if (log.dataset.sig !== sig) {
     log.dataset.sig = sig;
     log.innerHTML = '';
@@ -789,6 +805,10 @@ function renderState(d) {
       const tm = document.createElement('span'); tm.className = 'time'; tm.textContent = new Date(m.time).toLocaleTimeString('ar-EG', {hour:'2-digit', minute:'2-digit'});
       div.appendChild(tm);
       if (m.edited) { const el = document.createElement('span'); el.className = 'edited-label'; el.textContent = ' (اتعدلت)'; div.appendChild(el); }
+      if (m.userId === userId && !m.deleted) {
+        const seers = (d.users || []).filter(u => !u.isMe && u.seenUpTo >= m.time).map(u => u.name);
+        if (seers.length) { const sv = document.createElement('span'); sv.className = 'edited-label'; sv.textContent = ' 👁️ شافها: ' + seers.join('، '); div.appendChild(sv); }
+      }
       if (m.expiresAt) { const xl = document.createElement('span'); xl.className = 'expire-label'; xl.textContent = ' ' + fmtCountdown(m.expiresAt); div.appendChild(xl); }
       // reactions
       const rr = document.createElement('div'); rr.className = 'reactions';
@@ -867,13 +887,19 @@ function renderState(d) {
   list.innerHTML = '';
   if (!d.files || !d.files.length) { list.innerHTML = '<p class="muted">لسه مفيش ملفات في الغرفة خالص.</p>'; return; }
   const fileQ = (document.getElementById('fileSearch').value || '').trim().toLowerCase();
-  const shownFiles = fileQ ? d.files.filter(f => (f.name + ' ' + (f.uploadedBy || '')).toLowerCase().includes(fileQ)) : d.files;
+  let shownFiles = fileQ ? d.files.filter(f => (f.name + ' ' + (f.uploadedBy || '')).toLowerCase().includes(fileQ)) : d.files.slice();
+  const sortMode = document.getElementById('fileSort').value;
+  if (sortMode === 'new') shownFiles.sort((a, b) => b.uploadedAt - a.uploadedAt);
+  else if (sortMode === 'old') shownFiles.sort((a, b) => a.uploadedAt - b.uploadedAt);
+  else if (sortMode === 'big') shownFiles.sort((a, b) => b.size - a.size);
+  else if (sortMode === 'small') shownFiles.sort((a, b) => a.size - b.size);
+  else if (sortMode === 'name') shownFiles.sort((a, b) => a.name.localeCompare(b.name));
   if (!shownFiles.length) { list.innerHTML = '<p class="muted">مفيش ملفات مطابقة لبحثك 🔎</p>'; return; }
   shownFiles.forEach(f => {
     const div = document.createElement('div');
     div.className = 'file';
     div.innerHTML = '<span class="name"></span><span class="size"></span>';
-    div.querySelector('.name').textContent = (f.uploadedByAvatar ? f.uploadedByAvatar + ' ' : '') + f.name + ' — ' + (f.uploadedBy || 'ضيف');
+    div.querySelector('.name').textContent = fileIcon(f) + ' ' + (f.uploadedByAvatar ? f.uploadedByAvatar + ' ' : '') + f.name + ' — ' + (f.uploadedBy || 'ضيف');
     div.querySelector('.size').textContent = fmtSize(f.size);
     const fileUrl = '/api/rooms/' + encodeURIComponent(code) + '/files/' + encodeURIComponent(f.id) + '?password=' + encodeURIComponent(password) + '&userId=' + encodeURIComponent(userId);
     if (f.type && f.type.indexOf('image/') === 0) {
@@ -1100,6 +1126,62 @@ function toast(msg) {
   t.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove('show'), 3400);
+}
+let lastSeenReported = 0;
+function reportSeen(d) {
+  if (document.hidden) return;
+  const msgs = d.messages || [];
+  if (!msgs.length) return;
+  const upTo = msgs[msgs.length - 1].time;
+  if (upTo <= lastSeenReported) return;
+  lastSeenReported = upTo;
+  fetch('/api/rooms/' + encodeURIComponent(code) + '/seen', { method: 'POST', headers: {'Content-Type':'application/json','x-password': password,'x-user-id': userId}, body: JSON.stringify({ upTo }) }).catch(() => {});
+}
+async function changeProfile() {
+  const me = lastState && lastState.users ? lastState.users.find(u => u.isCreator === isCreator && u.isAdmin === isAdmin) : null;
+  const name = await nicePrompt('اسمك الجديد يا دولي', '');
+  if (name === null) return;
+  const avatar = await nicePrompt('أفاتارك الجديد (إيموجي واحد، أو سيبه فاضي)', '');
+  if (avatar === null) return;
+  const r = await fetch('/api/rooms/' + encodeURIComponent(code) + '/profile', { method: 'POST', headers: {'Content-Type':'application/json','x-password': password,'x-user-id': userId}, body: JSON.stringify({ name: name.trim(), avatar: avatar.trim() }) });
+  if (!r.ok) { const d = await r.json().catch(() => ({})); toast('❌ ' + (d.error || 'معرفتش أغير الاسم')); return; }
+  toast('🔤 اتغير اسمك — الرسايل الجديدة هتظهر بالاسم الجديد');
+  poll();
+}
+function fileIcon(f) {
+  const t = f.type || '', n = f.name.toLowerCase();
+  if (t.indexOf('image/') === 0) return '🖼️';
+  if (t.indexOf('video/') === 0) return '🎥';
+  if (t.indexOf('audio/') === 0 || /\.(mp3|wav|ogg|m4a|aac|flac)$/.test(n)) return '🎵';
+  if (t === 'application/pdf' || n.endsWith('.pdf')) return '📄';
+  if (/\.(xls|xlsx|csv)$/.test(n)) return '📊';
+  if (/\.(zip|rar|7z|tar|gz)$/.test(n)) return '📦';
+  if (/\.(doc|docx|txt|md)$/.test(n)) return '📝';
+  return '📁';
+}
+let pendingShared = null;
+async function pickupShared() {
+  try {
+    if (!('caches' in window)) return;
+    const cache = await caches.open('ab3t-shared');
+    const keys = await cache.keys();
+    if (!keys.length) return;
+    const files = [];
+    let sharedText = '';
+    for (const req of keys) {
+      const res = await cache.match(req);
+      if (!res) continue;
+      if (req.url.endsWith('/shared/text')) { sharedText = await res.text(); continue; }
+      const blob = await res.blob();
+      const name = decodeURIComponent(req.url.split('/').pop() || 'shared-file');
+      files.push(new File([blob], name, { type: blob.type }));
+    }
+    for (const req of keys) await cache.delete(req);
+    if (files.length || sharedText) {
+      pendingShared = { files, text: sharedText };
+      toast('📤 وصلت مشاركة من بره — ادخل غرفة وهتترفع لوحدها');
+    }
+  } catch (e) {}
 }
 function linkify(el, text) {
   const parts = String(text).split(/(https?:\/\/[^\s]+)/g);
@@ -1352,7 +1434,22 @@ async function leaveRoom() {
   clearInterval(pollTimer); location.reload();
 }
 async function endSession() {
-  if (!(await showModal({ icon: '🧹', title: 'تقفل الجلسة وتمسح كل حاجة؟', body: 'الغرفة والكلام وكل الملفات هتتمسح خالص من السيرفر، ومحدش هيعرف يرجعهم.', buttons: [{ label: 'أيوه، امسح كل حاجة 🧹', value: true, kind: 'danger' }, { label: 'لأ، استنى ✋', value: false, kind: 'secondary' }] }))) return;
+  const nFiles = lastState && lastState.files ? lastState.files.length : 0;
+  const nMsgs = lastState && lastState.messages ? lastState.messages.length : 0;
+  const choice = await showModal({ icon: '🧹', title: 'تقفل الجلسة وتمسح كل حاجة؟', body: 'في ' + nFiles + ' ملف و' + nMsgs + ' رسالة هيتمسحوا خالص من السيرفر، ومحدش هيعرف يرجعهم.', buttons: [
+    ...(nFiles ? [{ label: 'نزّل الملفات ZIP الأول 📦', value: 'zip', kind: 'secondary' }] : []),
+    { label: 'أيوه، امسح كل حاجة 🧹', value: true, kind: 'danger' },
+    { label: 'لأ، استنى ✋', value: false, kind: 'secondary' },
+  ] });
+  if (choice === 'zip') {
+    const a = document.createElement('a');
+    a.href = '/api/rooms/' + encodeURIComponent(code) + '/files.zip?password=' + encodeURIComponent(password) + '&userId=' + encodeURIComponent(userId);
+    a.download = ''; a.target = '_blank'; a.rel = 'noopener';
+    document.body.appendChild(a); a.click(); a.remove();
+    toast('📦 بيتنزّل الـZIP — اقفل الجلسة لما يخلص');
+    return;
+  }
+  if (choice !== true) return;
   const r = await fetch('/api/rooms/' + encodeURIComponent(code) + '/end', { method: 'POST', headers: {'x-password': password, 'x-user-id': userId} });
   if (!r.ok) { const d = await r.json().catch(() => ({})); toast('❌ ' + (d.error || 'معرفتش أقفل الجلسة — جرب تاني يا دولي')); return; }
   forgetSession(code);
@@ -1372,6 +1469,7 @@ try {
 } catch (e) {}
 if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/sw.js').catch(() => {}); }
 soundLabel();
+pickupShared();
 (function () {
   const h = new Date().getHours();
   const g = h < 5 ? '🌙 سهران يا دولي؟' : h < 12 ? '☀️ صباح الفل يا دولي' : h < 18 ? '🌤️ نهارك سعيد يا دولي' : '🌙 مساء الفل يا دولي';
