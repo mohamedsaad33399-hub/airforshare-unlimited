@@ -77,7 +77,8 @@ function roomPublic(room, userId) {
     text: room.text,
     textUpdatedAt: room.textUpdatedAt,
     usersOnline: online.length,
-    users: online.map(([uid, u]) => ({ name: u.name || 'ضيف', isAdmin: uid === room.adminUserId, avatar: u.avatar || '', color: u.color || avatarColor(u.name) })),
+    users: online.map(([uid, u]) => ({ memberId: u.memberId || '', name: u.name || 'ضيف', isAdmin: uid === room.adminUserId, avatar: u.avatar || '', color: u.color || avatarColor(u.name) })),
+    locked: !!room.locked,
     messages: (room.messages || []).filter(mm => !mm.expiresAt || mm.expiresAt > Date.now()),
     storageBytes: roomStorageBytes(room),
     maxRoomMB: MAX_ROOM_MB,
@@ -92,7 +93,7 @@ function roomPublic(room, userId) {
 }
 function touch(room, userId) {
   room.lastActivity = Date.now();
-  if (userId && room.users.has(userId)) { const prev = room.users.get(userId); room.users.set(userId, { lastSeen: Date.now(), name: prev.name || 'ضيف', avatar: prev.avatar || '', color: prev.color || avatarColor(prev.name) }); }
+  if (userId && room.users.has(userId)) { const prev = room.users.get(userId); room.users.set(userId, { lastSeen: Date.now(), name: prev.name || 'ضيف', avatar: prev.avatar || '', color: prev.color || avatarColor(prev.name), memberId: prev.memberId || crypto.randomUUID().slice(0, 8) }); }
 }
 // Avatar color: deterministic per name, from a fixed palette
 const AVATAR_COLORS = ['#ef4444','#f97316','#f59e0b','#84cc16','#22c55e','#14b8a6','#06b6d4','#3b82f6','#8b5cf6','#ec4899','#f43f5e','#78716c'];
@@ -245,7 +246,8 @@ const server = http.createServer(async (req, res) => {
       rooms.set(code, {
         code, name, salt, passwordHash: hashPassword(password, salt),
         text: '', textUpdatedAt: null, files: new Map(), messages: [], voices: new Map(),
-        users: new Map([[userId, { lastSeen: Date.now(), name: userName, avatar: userAvatar, color: avatarColor(userName) }]]),
+        users: new Map([[userId, { lastSeen: Date.now(), name: userName, avatar: userAvatar, color: avatarColor(userName), memberId: crypto.randomUUID().slice(0, 8) }]]),
+        locked: false,
         adminUserId: userId, pending: new Map(), typing: new Map(), pinnedMessageId: null,
         createdAt: Date.now(), lastActivity: Date.now(),
       });
@@ -272,6 +274,7 @@ const server = http.createServer(async (req, res) => {
       if (!pw || hashPassword(pw, room.salt) !== room.passwordHash) {
         return sendJson(res, 401, { error: 'الباسورد غلط' });
       }
+      if (room.locked) return sendJson(res, 403, { error: 'الغرفة مقفولة من المسؤول دلوقتي 🔐 — استنى لما يفتحها' });
       const newUserId = crypto.randomUUID();
       const requestId = crypto.randomUUID();
       const name = String(body.name || 'ضيف').slice(0, 40) || 'ضيف';
@@ -310,7 +313,7 @@ const server = http.createServer(async (req, res) => {
       if (!p) return sendJson(res, 404, { error: 'الطلب مش موجود' });
       if (action === 'approve') {
         p.status = 'approved';
-        room.users.set(p.userId, { lastSeen: Date.now(), name: p.name || 'ضيف', avatar: p.avatar || '', color: avatarColor(p.name) });
+        room.users.set(p.userId, { lastSeen: Date.now(), name: p.name || 'ضيف', avatar: p.avatar || '', color: avatarColor(p.name), memberId: crypto.randomUUID().slice(0, 8) });
         room.lastActivity = Date.now();
         return sendJson(res, 200, { ok: true, approved: true });
       }
@@ -401,6 +404,26 @@ const server = http.createServer(async (req, res) => {
       if (room.pinnedMessageId === msg.id) room.pinnedMessageId = null;
       touch(room, userId);
       return sendJson(res, 200, { ok: true });
+    }
+    // Kick a member — admin only (they must request approval again to return)
+    if (req.method === 'POST' && sub === 'kick') {
+      if (userId !== room.adminUserId) return sendJson(res, 403, { error: 'بس مسؤول الغرفة يقدر يطرد' });
+      const body = await readJson(req, 16 * 1024).catch(() => ({}));
+      const target = [...room.users.entries()].find(([, u]) => u.memberId && u.memberId === String(body.memberId || ''));
+      if (!target) return sendJson(res, 404, { error: 'العضو مش موجود في الغرفة' });
+      if (target[0] === room.adminUserId) return sendJson(res, 400, { error: 'ما تقدرش تطرد نفسك يا مسؤول' });
+      room.users.delete(target[0]);
+      if (room.typing) room.typing.delete(target[0]);
+      touch(room, userId);
+      return sendJson(res, 200, { ok: true, kicked: target[1].name || 'ضيف' });
+    }
+    // Lock / unlock the room door — admin only; locked = no new join requests
+    if (req.method === 'POST' && sub === 'lock') {
+      if (userId !== room.adminUserId) return sendJson(res, 403, { error: 'بس مسؤول الغرفة يقدر يقفل الباب' });
+      const body = await readJson(req, 16 * 1024).catch(() => ({}));
+      room.locked = !!body.locked;
+      touch(room, userId);
+      return sendJson(res, 200, { ok: true, locked: room.locked });
     }
     // Typing indicator (expires by itself after 4s)
     if (req.method === 'POST' && sub === 'typing') {
