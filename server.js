@@ -97,6 +97,8 @@ function roomPublic(room, userId) {
     myRole: (room.users.get(userId) || {}).role || 'member',
     pinnedFileId: room.pinnedFileId || null,
     textUpdatedBy: room.textUpdatedBy || '',
+    callMembers: [...(room.callMembers || [])].map(uid => { const u = room.users.get(uid); return u ? { memberId: u.memberId || '', name: u.name || 'ضيف', avatar: u.avatar || '', color: u.color || avatarColor(u.name), sharing: !!u.sharing, isMe: uid === userId } : null; }).filter(Boolean),
+    signals: (() => { const q = room.signalQueue && room.signalQueue.get(userId); if (!q || !q.length) return []; room.signalQueue.set(userId, []); return q; })(),
     messages: (room.messages || []).filter(mm => !mm.expiresAt || mm.expiresAt > Date.now()),
     storageBytes: roomStorageBytes(room),
     maxRoomMB: MAX_ROOM_MB,
@@ -113,7 +115,7 @@ function touch(room, userId, silent) {
   room.lastActivity = Date.now();
   if (isAdminOf(room, userId)) room.adminLeftAt = null;
   if (!silent) notifyRoom(room);
-  if (userId && room.users.has(userId)) { const prev = room.users.get(userId); room.users.set(userId, { lastSeen: Date.now(), name: prev.name || 'ضيف', avatar: prev.avatar || '', color: prev.color || avatarColor(prev.name), memberId: prev.memberId || crypto.randomUUID().slice(0, 8), seenUpTo: prev.seenUpTo || 0, role: prev.role || 'member' }); }
+  if (userId && room.users.has(userId)) { const prev = room.users.get(userId); room.users.set(userId, { lastSeen: Date.now(), name: prev.name || 'ضيف', avatar: prev.avatar || '', color: prev.color || avatarColor(prev.name), memberId: prev.memberId || crypto.randomUUID().slice(0, 8), seenUpTo: prev.seenUpTo || 0, role: prev.role || 'member', sharing: !!prev.sharing }); }
 }
 // Avatar color: deterministic per name, from a fixed palette
 const AVATAR_COLORS = ['#ef4444','#f97316','#f59e0b','#84cc16','#22c55e','#14b8a6','#06b6d4','#3b82f6','#8b5cf6','#ec4899','#f43f5e','#78716c'];
@@ -291,6 +293,7 @@ const server = http.createServer(async (req, res) => {
         expiresAt: ttlMin ? Date.now() + ttlMin * 60000 : null,
         viewerPasswordHash: viewerPassword ? hashPassword(viewerPassword, salt) : null,
         pinnedFileId: null, textUpdatedBy: '',
+        callMembers: new Set(), signalQueue: new Map(),
         text: '', textUpdatedAt: null, files: new Map(), messages: [], voices: new Map(),
         users: new Map([[userId, { lastSeen: Date.now(), name: userName, avatar: userAvatar, color: avatarColor(userName), memberId: crypto.randomUUID().slice(0, 8) }]]),
         locked: false,
@@ -348,7 +351,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 401, { error: 'مستني موافقة مسؤول الغرفة' });
     }
     const myRole = (room.users.get(userId) || {}).role || 'member';
-    if (myRole === 'viewer' && req.method !== 'GET' && !['seen', 'leave', 'profile'].includes(sub)) {
+    if (myRole === 'viewer' && req.method !== 'GET' && !['seen', 'leave', 'profile', 'call', 'signal'].includes(sub)) {
       return sendJson(res, 403, { error: 'انت في وضع المشاهدة بس يا دولي 👀' });
     }
 
@@ -532,6 +535,32 @@ const server = http.createServer(async (req, res) => {
       touch(room, userId);
       return sendJson(res, 200, { ok: true, pinnedFileId: room.pinnedFileId });
     }
+    // Voice call presence (WebRTC mesh; media goes peer-to-peer, server only signals)
+    if (req.method === 'POST' && sub === 'call') {
+      const body = await readJson(req, 16 * 1024).catch(() => ({}));
+      if (!room.callMembers) room.callMembers = new Set();
+      const u = room.users.get(userId);
+      if (body.action === 'join') room.callMembers.add(userId);
+      else if (body.action === 'leave') { room.callMembers.delete(userId); if (u) u.sharing = false; }
+      else if (body.action === 'sharing') { if (u) u.sharing = !!body.sharing; }
+      touch(room, userId);
+      return sendJson(res, 200, { ok: true, inCall: room.callMembers.has(userId) });
+    }
+    // WebRTC signaling relay: deliver to one member's queue, drained via state
+    if (req.method === 'POST' && sub === 'signal') {
+      const body = await readJson(req, 256 * 1024).catch(() => ({}));
+      const toMember = String(body.to || '');
+      let toUserId = null;
+      for (const [uid, u] of room.users.entries()) if (u.memberId === toMember) { toUserId = uid; break; }
+      if (!toUserId) return sendJson(res, 404, { error: 'الشخص ده مش موجود' });
+      const me = room.users.get(userId);
+      if (!room.signalQueue) room.signalQueue = new Map();
+      const q = room.signalQueue.get(toUserId) || [];
+      if (q.length < 200) q.push({ from: me ? me.memberId : '', fromName: me ? me.name : 'ضيف', type: String(body.type || ''), data: body.data || null, time: Date.now() });
+      room.signalQueue.set(toUserId, q);
+      notifyRoom(room);
+      return sendJson(res, 200, { ok: true });
+    }
     // Typing indicator (expires by itself after 4s)
     if (req.method === 'POST' && sub === 'typing') {
       const u = room.users.get(userId);
@@ -624,6 +653,7 @@ const server = http.createServer(async (req, res) => {
     }
     // Leave (removes this user; if nobody is left, the 5-min sweep deletes the room)
     if (req.method === 'POST' && sub === 'leave') {
+      if (room.callMembers) room.callMembers.delete(userId);
       const body = await readJson(req).catch(() => ({}));
       const uid = body.userId || userId;
       const entry = uid ? room.users.get(uid) : null;
