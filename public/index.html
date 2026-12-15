@@ -1448,7 +1448,7 @@ async function makeOffer(memberId, peer, iceRestart) {
     await peer.pc.setLocalDescription(offer);
     callStatus('بعت طلب الاتصال، مستني الرد…');
     sendSignal(memberId, 'offer', peer.pc.localDescription.toJSON());
-  } catch (e) {}
+  } catch (e) { callStatus('غلط في طلب الاتصال: ' + (e && e.message || e)); }
 }
 function attachAnalyser(peer, stream) {
   try {
@@ -1498,8 +1498,10 @@ function renderCall(d) {
   // Connect to new members; lower memberId offers to avoid glare
   members.forEach(m => {
     if (m.isMe || peers.has(m.memberId)) return;
-    const peer = makePeer(m.memberId, m.name);
+    let peer;
+    try { peer = makePeer(m.memberId, m.name); } catch (e) { callStatus('المتصفح مش قادر يبدأ الاتصال: ' + (e && e.message || e)); return; }
     if (myMemberId < m.memberId) makeOffer(m.memberId, peer);
+    else callStatus('مستني طلب الاتصال من ' + m.name + '…');
   });
   // Drop peers who left
   for (const [mid, p] of peers) {
@@ -1514,7 +1516,7 @@ async function handleSignal(sig) {
   if (!inCall) return;
   let peer = peers.get(sig.from);
   if (sig.type === 'offer') {
-    if (!peer) peer = makePeer(sig.from, sig.fromName);
+    if (!peer) { try { peer = makePeer(sig.from, sig.fromName); } catch (e) { callStatus('المتصفح مش قادر يبدأ الاتصال: ' + (e && e.message || e)); return; } }
     try {
       await peer.pc.setRemoteDescription(new RTCSessionDescription(sig.data));
       peer.remoteSet = true;
@@ -1524,7 +1526,7 @@ async function handleSignal(sig) {
       await peer.pc.setLocalDescription(answer);
       callStatus('وصل طلب الاتصال وبعت الرد، بيتصل…');
       sendSignal(sig.from, 'answer', peer.pc.localDescription.toJSON());
-    } catch (e) {}
+    } catch (e) { callStatus('غلط في الرد على الاتصال: ' + (e && e.message || e)); }
   } else if (sig.type === 'answer' && peer) {
     try {
       await peer.pc.setRemoteDescription(new RTCSessionDescription(sig.data));
