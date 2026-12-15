@@ -1349,6 +1349,7 @@ async function pickupShared() {
 }
 // ---------- Voice call + screen share (WebRTC mesh, media peer-to-peer) ----------
 let inCall = false, localStream = null, screenStream = null, muted = false, signalChain = Promise.resolve();
+let remoteScreenLive = false;
 const relayMode = !(window.RTCPeerConnection || window.webkitRTCPeerConnection || window.mozRTCPeerConnection);
 let relayCtx = null, relayNode = null, relaySeq = 0, relayTimer = null, lastCallMembers = [], relaySending = false, screenFrameTimer = null, lastScreenSeq = 0;
 let callSettings = { call: true, camera: true, screen: true };
@@ -1428,7 +1429,7 @@ async function toggleShare() {
     return;
   }
   try {
-    screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+    screenStream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 20, width: { max: 1920 } } });
   } catch (e) { return; }
   const track = screenStream.getVideoTracks()[0];
   track.onended = () => stopShare();
@@ -1480,10 +1481,11 @@ function makePeer(memberId, name) {
   const PC = window.RTCPeerConnection || window.webkitRTCPeerConnection || window.mozRTCPeerConnection;
   if (!PC) throw new Error('المتصفح ده مش داعم المكالمات (WebRTC مقفول) — جرب كروم محدّث');
   const pc = new PC({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] });
-  const peer = { pc, audioEl: null, analyser: null, name: name || '', pendingIce: [], remoteSet: false };
+  const peer = { pc, audioEl: null, analyser: null, name: name || '', pendingIce: [], remoteSet: false, camStreamIds: new Set() };
   peers.set(memberId, peer);
   if (localStream) localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
   if (screenStream) screenStream.getVideoTracks().forEach(t => pc.addTrack(t, screenStream));
+  if (camStream) { sendSignal(memberId, 'cam-stream', { streamId: camStream.id }); camStream.getVideoTracks().forEach(t => pc.addTrack(t, camStream)); }
   pc.onicecandidate = (e) => { if (e.candidate) sendSignal(memberId, 'ice', e.candidate.toJSON()); };
   pc.ontrack = (e) => {
     if (e.track.kind === 'audio') {
@@ -1497,10 +1499,17 @@ function makePeer(memberId, name) {
       peer.audioEl.play().catch(() => {});
       attachAnalyser(peer, e.streams[0]);
     } else if (e.track.kind === 'video') {
-      showScreen(e.streams[0], 'شاشة ' + (peer.name || 'حد في المكالمة'));
-      e.track.onended = () => {
-        if (!screenStream) { document.getElementById('screenWrap').classList.add('hidden'); document.getElementById('screenVideo').srcObject = null; }
-      };
+      if (e.streams[0] && peer.camStreamIds.has(e.streams[0].id)) {
+        showCamVideo(memberId, peer.name, e.streams[0]);
+        e.track.onended = () => hideCamVideo(memberId);
+      } else {
+        remoteScreenLive = true;
+        showScreen(e.streams[0], 'شاشة ' + (peer.name || 'حد في المكالمة'));
+        e.track.onended = () => {
+          remoteScreenLive = false;
+          if (!screenStream) { document.getElementById('screenWrap').classList.add('hidden'); document.getElementById('screenVideo').srcObject = null; }
+        };
+      }
     }
   };
   pc.oniceconnectionstatechange = () => {
@@ -1616,6 +1625,8 @@ async function handleSignal(sig) {
       peer.pendingIce = [];
       callStatus('وصل الرد، بيتصل…');
     } catch (e) {}
+  } else if (sig.type === 'cam-stream' && peer) {
+    peer.camStreamIds.add(sig.data && sig.data.streamId);
   } else if (sig.type === 'ice') {
     if (!peer) peer = makePeer(sig.from, sig.fromName);
     if (peer.remoteSet) { try { await peer.pc.addIceCandidate(new RTCIceCandidate(sig.data)); } catch (e) {} }
@@ -1759,7 +1770,7 @@ function startScreenFrames() {
   const canvas = document.createElement('canvas');
   screenFrameTimer = setInterval(() => {
     if (!screenStream || !vid.videoWidth) return;
-    const w = Math.min(1280, vid.videoWidth);
+    const w = Math.min(1024, vid.videoWidth);
     canvas.width = w;
     canvas.height = Math.round(vid.videoHeight * w / vid.videoWidth);
     canvas.getContext('2d').drawImage(vid, 0, 0, canvas.width, canvas.height);
@@ -1770,10 +1781,11 @@ function startScreenFrames() {
         headers: { 'x-password': password, 'x-user-id': userId, 'Content-Type': 'image/jpeg' },
         body: blob,
       }).catch(() => {});
-    }, 'image/jpeg', 0.6);
-  }, 800);
+    }, 'image/jpeg', 0.5);
+  }, 350);
 }
 async function receiveScreenFrame(screen) {
+  if (remoteScreenLive) return; // direct video is live — frames would only slow it down
   if (!screen || screen.seq === lastScreenSeq) return;
   if (screen.memberId === myMemberId) { lastScreenSeq = screen.seq; return; }
   lastScreenSeq = screen.seq;
@@ -1801,6 +1813,11 @@ async function toggleCam() {
     camStream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
   } catch (e) { toast('📷 مش عارف أوصل للكاميرا — اسمح للموقع بالكاميرا'); return; }
   document.getElementById('callCamBtn').textContent = '📷 اقفل الكاميرا';
+  for (const [mid, p] of peers) {
+    sendSignal(mid, 'cam-stream', { streamId: camStream.id });
+    camStream.getVideoTracks().forEach(t => p.pc.addTrack(t, camStream));
+    await makeOffer(mid, p);
+  }
   const vid = document.createElement('video');
   vid.muted = true; vid.playsInline = true; vid.srcObject = camStream;
   vid.play().catch(() => {});
@@ -1812,13 +1829,48 @@ async function toggleCam() {
     canvas.toBlob((blob) => {
       if (!blob) return;
       fetch('/api/rooms/' + encodeURIComponent(code) + '/call-cam', { method: 'POST', headers: { 'x-password': password, 'x-user-id': userId, 'Content-Type': 'image/jpeg' }, body: blob }).catch(() => {});
-    }, 'image/jpeg', 0.55);
-  }, 700);
+    }, 'image/jpeg', 0.5);
+  }, 300);
   toast('📷 الكاميرا شغالة');
 }
 function stopCam() {
   if (camTimer) { clearInterval(camTimer); camTimer = null; }
-  if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+  if (camStream) {
+    const track = camStream.getVideoTracks()[0];
+    camStream.getTracks().forEach(t => t.stop());
+    camStream = null;
+    for (const [mid, p] of peers) {
+      const sender = p.pc.getSenders().find(sn => sn.track === track);
+      if (sender) { p.pc.removeTrack(sender); makeOffer(mid, p); }
+    }
+  }
+}
+function showCamVideo(memberId, name, stream) {
+  const grid = document.getElementById('camGrid');
+  let tile = grid.querySelector('[data-cam="' + memberId + '"]');
+  if (!tile) {
+    tile = document.createElement('div');
+    tile.className = 'cam-tile';
+    tile.setAttribute('data-cam', memberId);
+    tile.innerHTML = '<img alt="كاميرا"><span></span>';
+    grid.appendChild(tile);
+  }
+  let vid = tile.querySelector('video');
+  if (!vid) {
+    vid = document.createElement('video');
+    vid.autoplay = true; vid.playsInline = true; vid.muted = true;
+    vid.style.cssText = 'width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:12px;background:#000;display:block;';
+    tile.insertBefore(vid, tile.firstChild);
+  }
+  vid.srcObject = stream;
+  vid.play().catch(() => {});
+  tile.querySelector('img').style.display = 'none';
+  tile.querySelector('span').textContent = '📷 ' + (name || '');
+  tile.setAttribute('data-live', '1');
+}
+function hideCamVideo(memberId) {
+  const tile = document.querySelector('[data-cam="' + memberId + '"]');
+  if (tile) tile.remove();
 }
 async function receiveCams(d) {
   const grid = document.getElementById('camGrid');
@@ -1835,6 +1887,7 @@ async function receiveCams(d) {
       grid.appendChild(tile);
     }
     tile.querySelector('span').textContent = '📷 ' + c.name + (c.memberId === myMemberId ? ' (انت)' : '');
+    if (tile.getAttribute('data-live') === '1') continue;
     if (camLastSeq[c.memberId] !== c.seq) {
       camLastSeq[c.memberId] = c.seq;
       try {
@@ -1849,7 +1902,7 @@ async function receiveCams(d) {
       } catch (e) {}
     }
   }
-  [...grid.children].forEach(tile => { if (!seen.has(tile.getAttribute('data-cam'))) tile.remove(); });
+  [...grid.children].forEach(tile => { if (!seen.has(tile.getAttribute('data-cam')) && tile.getAttribute('data-live') !== '1') tile.remove(); });
 }
 // ---------- Tasks ----------
 function tasksApi(body) {
