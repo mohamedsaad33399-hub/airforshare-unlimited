@@ -397,6 +397,27 @@
   body.call-popup #room > *:not(.room-grid):not(#connBanner):not(#graceBanner) { display: none !important; }
   body.call-popup .room-grid { grid-template-columns: 1fr !important; }
   body.call-popup .screen-wrap video, body.call-popup #screenImg { max-height: 70vh !important; }
+  .call-screen { position: fixed; inset: 0; z-index: 900; background: #0b141a; color: #fff; display: flex; flex-direction: column; }
+  .call-screen.hidden { display: none; }
+  .call-screen-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; font-weight: 900; font-size: 18px; }
+  .call-screen-head button { margin: 0; }
+  .call-stage { flex: 1; overflow-y: auto; padding: 6px 14px; display: flex; flex-direction: column; gap: 12px; }
+  .call-stage .screen-wrap { margin: 0; }
+  .call-stage .screen-wrap video, .call-stage #screenImg { max-height: 55vh !important; width: 100%; }
+  .call-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .call-tile { background: #1f2c34; border-radius: 18px; min-height: 170px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 14px; text-align: center; position: relative; overflow: hidden; }
+  .call-tile .avatar { width: 76px; height: 76px; font-size: 38px; }
+  .call-tile .tile-name { font-weight: 900; }
+  .call-tile.speaking { outline: 3px solid #25d366; }
+  .call-stage .cam-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 0; }
+  .call-stage .cam-tile { width: auto; max-width: none; }
+  .call-stage .cam-tile img, .call-stage .cam-tile video { aspect-ratio: 4/3; }
+  .call-controls { display: flex; justify-content: center; gap: 14px; padding: 18px 14px 26px; flex-wrap: wrap; }
+  .call-controls button { width: 62px; height: 62px; border-radius: 50%; font-size: 25px; padding: 0; margin: 0; display: flex; align-items: center; justify-content: center; }
+  .call-controls .end-call { background: #ea4335; color: #fff; width: 72px; }
+  .call-controls button.off { background: #ea4335; color: #fff; }
+  .call-mini { position: fixed; bottom: 18px; inset-inline-end: 18px; z-index: 890; background: #128c7e; color: #fff; font-weight: 900; border-radius: 999px; padding: 12px 18px; box-shadow: 0 8px 24px rgba(0,0,0,0.35); cursor: pointer; }
+  .call-mini.hidden { display: none; }
   #annotateCanvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
   .lightbox { position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,0.92); display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 12px; }
   .lightbox img { max-width: 94vw; max-height: 80vh; border-radius: 14px; box-shadow: 0 20px 60px rgba(0,0,0,0.6); }
@@ -596,6 +617,20 @@
   <p class="shaabi-foot">✦ ابعت يا دولي ✦ — من الشارع للشغل، من غير وجع دماغ ✦</p>
 </div>
 
+<div id="callScreen" class="call-screen hidden">
+  <div class="call-screen-head"><span id="callScreenTitle">🎙️ مكالمة ابعت يا دولي</span><span id="callScreenTimer">00:00</span><button class="secondary" onclick="minimizeCall()">⬇️ صغّر</button></div>
+  <div class="call-stage" id="callStage">
+    <div class="call-tiles" id="callTiles"></div>
+  </div>
+  <div class="note-meta" id="callScreenStatus" style="text-align:center;color:#aebac1;padding:0 14px;"></div>
+  <div class="call-controls">
+    <button id="csMuteBtn" onclick="toggleMute();syncCallScreen()" title="الميك">🎙️</button>
+    <button id="csCamBtn" onclick="toggleCam().then(syncCallScreen)" title="الكاميرا">📷</button>
+    <button id="csShareBtn" onclick="toggleShare().then(syncCallScreen)" title="مشاركة الشاشة">🖥️</button>
+    <button class="end-call" onclick="leaveCall()" title="انهي المكالمة">📞</button>
+  </div>
+</div>
+<div id="callMini" class="call-mini hidden" onclick="openCallScreen()">🎙️ المكالمة شغالة — دوس عشان تكبّر</div>
 <div id="modalOverlay" class="modal-overlay hidden">
   <div class="modal-card">
     <div class="modal-icon" id="modalIcon">✈️</div>
@@ -1413,11 +1448,13 @@ async function joinCall() {
     }, 8000);
   }
   toast(myRole === 'viewer' ? '🎙️ دخلت المكالمة سماع بس 👀' : '🎙️ دخلت المكالمة يا دولي');
+  openCallScreen();
   poll();
 }
 async function leaveCall(silent) {
   if (!inCall) return;
   inCall = false;
+  closeCallScreen();
   stopCam();
   stopRelay();
   for (const [, p] of peers) { try { p.pc.close(); } catch (e) {} if (p.audioEl) p.audioEl.remove(); }
@@ -1591,6 +1628,7 @@ function renderCall(d) {
     box.appendChild(div);
   });
   lastCallMembers = members;
+  renderCallTiles(members);
   if (inCall) receiveScreenFrame(d.screen);
   if (inCall && !d.screen && !screenStream && lastScreenSeq) {
     lastScreenSeq = 0;
@@ -2067,6 +2105,71 @@ function drawAnnotations(d) {
     drawing = null;
   });
 })();
+// ---------- WhatsApp-style call screen ----------
+let callStartedAt = null, callTimerInt = null;
+function openCallScreen() {
+  if (!inCall) return;
+  const stage = document.getElementById('callStage');
+  const screenWrap = document.getElementById('screenWrap');
+  const camGrid = document.getElementById('camGrid');
+  if (screenWrap.parentElement !== stage) stage.insertBefore(screenWrap, stage.firstChild);
+  if (camGrid.parentElement !== stage) stage.appendChild(camGrid);
+  document.getElementById('callScreen').classList.remove('hidden');
+  document.getElementById('callMini').classList.add('hidden');
+  if (!callStartedAt) callStartedAt = Date.now();
+  if (!callTimerInt) callTimerInt = setInterval(() => {
+    const sec = Math.floor((Date.now() - callStartedAt) / 1000);
+    document.getElementById('callScreenTimer').textContent = String(Math.floor(sec / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0');
+    const st = document.getElementById('callStatus');
+    document.getElementById('callScreenStatus').textContent = st ? st.textContent : '';
+  }, 1000);
+  syncCallScreen();
+  renderCallTiles(lastCallMembers);
+}
+function minimizeCall() {
+  document.getElementById('callScreen').classList.add('hidden');
+  if (inCall) document.getElementById('callMini').classList.remove('hidden');
+}
+function closeCallScreen() {
+  document.getElementById('callScreen').classList.add('hidden');
+  document.getElementById('callMini').classList.add('hidden');
+  const bar = document.getElementById('callBar');
+  const screenWrap = document.getElementById('screenWrap');
+  const camGrid = document.getElementById('camGrid');
+  const members = document.getElementById('callMembers');
+  if (camGrid.parentElement !== bar) bar.insertBefore(camGrid, members.nextSibling);
+  if (screenWrap.parentElement !== bar) bar.appendChild(screenWrap);
+  callStartedAt = null;
+  if (callTimerInt) { clearInterval(callTimerInt); callTimerInt = null; }
+}
+function syncCallScreen() {
+  const muteBtn = document.getElementById('csMuteBtn');
+  muteBtn.textContent = muted ? '🔇' : '🎙️';
+  muteBtn.classList.toggle('off', muted);
+  document.getElementById('csCamBtn').classList.toggle('off', !camStream);
+  document.getElementById('csShareBtn').classList.toggle('off', !screenStream);
+  const viewer = myRole === 'viewer';
+  muteBtn.style.display = viewer ? 'none' : '';
+  document.getElementById('csCamBtn').style.display = viewer ? 'none' : '';
+  document.getElementById('csShareBtn').style.display = viewer ? 'none' : '';
+}
+function renderCallTiles(members) {
+  const box = document.getElementById('callTiles');
+  if (!box) return;
+  box.innerHTML = '';
+  (members || []).forEach(m => {
+    const div = document.createElement('div');
+    div.className = 'call-tile';
+    div.setAttribute('data-member', m.memberId);
+    div.appendChild(avatarEl(m.avatar, m.color, m.name));
+    const nm = document.createElement('div');
+    nm.className = 'tile-name';
+    nm.textContent = m.name + (m.isMe ? ' (انت)' : '') + (m.sharing ? ' 🖥️ بيشارك شاشته' : '');
+    div.appendChild(nm);
+    box.appendChild(div);
+  });
+  document.getElementById('callScreenTitle').textContent = '🎙️ مكالمة ابعت يا دولي — ' + (members || []).length + ' فيها';
+}
 function linkify(el, text) {
   const parts = String(text).split(/(https?:\/\/[^\s]+)/g);
   parts.forEach(part => {
