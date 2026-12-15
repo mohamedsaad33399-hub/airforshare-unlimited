@@ -363,6 +363,18 @@
   .viewer-banner { background: var(--warn-bg); color: var(--warn-text); border: var(--warn-border); font-weight: 800; text-align: center; border-radius: 12px; padding: 10px; margin-bottom: 10px; }
   .mention-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .mention-list button { margin: 0; padding: 8px 14px; font-size: 14px; min-height: 40px; }
+  .call-bar { margin-top: 10px; background: var(--chat-bg); border: var(--chat-border); border-radius: 16px; padding: 12px; }
+  .call-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .call-head .call-title { font-weight: 900; flex: 1; }
+  .call-head button { margin: 0; padding: 10px 16px; font-size: 14px; min-height: 44px; }
+  .call-members { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+  .call-member { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 12px; font-weight: 800; max-width: 76px; text-align: center; }
+  .call-member .avatar { width: 46px; height: 46px; font-size: 22px; transition: box-shadow 0.15s; }
+  .call-member.speaking .avatar { box-shadow: 0 0 0 3px var(--accent-strong); }
+  .screen-wrap { margin-top: 10px; }
+  .screen-wrap video { width: 100%; max-height: 60vh; border-radius: 14px; background: #000; }
+  .screen-label { font-weight: 900; margin-bottom: 6px; }
+  .msg { font-size: var(--chat-font, 15px); }
   .lightbox { position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,0.92); display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 12px; }
   .lightbox img { max-width: 94vw; max-height: 80vh; border-radius: 14px; box-shadow: 0 20px 60px rgba(0,0,0,0.6); }
   .lightbox .lb-row { display: flex; gap: 10px; align-items: center; color: #fff; font-weight: 800; }
@@ -432,6 +444,7 @@
     <button type="button" data-theme-btn="sea" onclick="setTheme('sea')">🌊 أزرق البحر</button>
     <button type="button" data-theme-btn="sunset" onclick="setTheme('sunset')">🌅 غروب الشمس</button>
     <button type="button" data-theme-btn="rose" onclick="setTheme('rose')">🌸 وردي هادي</button>
+    <button type="button" data-theme-btn="auto" onclick="setTheme('auto')">🌙 تلقائي</button>
   </div>
 
   <div class="warn">🔒 <b>خد بالك:</b> أي ملف أو كلام في الغرفة <b>بيتمسح خالص أول ما الجلسة تخلص</b> — لما الكل يخرج، أو لما المسؤول يدوس "قفل الجلسة وامسح كل حاجة". مفيش حاجة بتفضل على السيرفر بعد الجلسة.</div>
@@ -489,8 +502,12 @@
       <button class="secondary" onclick="copyCode()">انسخ الكود</button>
       <button class="secondary" onclick="copyInvite()">🔗 انسخ لينك الدعوة</button>
       <button class="secondary" onclick="copyInviteWhats()">💬 انسخ دعوة واتساب</button>
+      <button class="secondary hidden" id="showPassBtn" onclick="showPassword()">🔑 شوف الباسورد</button>
       <button class="secondary" id="soundBtn" onclick="toggleSound()">🔔 التنبيه شغال</button>
       <button class="secondary" onclick="changeProfile()">🔤 غيّر اسمك</button>
+      <button class="secondary" onclick="exportChat()">📄 صدّر الشات</button>
+      <button class="secondary" onclick="fontSize(-1)" title="صغّر خط الشات">A-</button>
+      <button class="secondary" onclick="fontSize(1)" title="كبّر خط الشات">A+</button>
       <button class="secondary hidden" id="lockBtn" onclick="toggleLock()">🔓 اقفل باب الغرفة</button>
       <button class="secondary" onclick="leaveRoom()">اخرج من الغرفة</button>
       <button id="endBtn" class="danger hidden" onclick="endSession()">قفل الجلسة وامسح كل حاجة</button>
@@ -499,6 +516,18 @@
     <p class="muted" id="onlineNames"></p>
     <div class="room-grid">
     <div class="room-col">
+    <div class="call-bar" id="callBar">
+      <div class="call-head">
+        <span class="call-title" id="callTitle">🎙️ المكالمة الصوتية</span>
+        <button id="callJoinBtn" onclick="joinCall()">انضم للمكالمة 🎙️</button>
+        <button class="secondary hidden" id="callMuteBtn" onclick="toggleMute()">🔇 اكتم الميك</button>
+        <button class="secondary hidden" id="callShareBtn" onclick="toggleShare()">🖥️ شارك شاشتك</button>
+        <button class="danger hidden" id="callLeaveBtn" onclick="leaveCall()">اخرج من المكالمة</button>
+      </div>
+      <div class="call-members" id="callMembers"></div>
+      <div class="screen-wrap hidden" id="screenWrap"><div class="screen-label" id="screenLabel"></div><video id="screenVideo" autoplay playsinline></video></div>
+      <div id="callAudios" class="hidden"></div>
+    </div>
     <div class="note-box"><div class="note-meta">📝 نوتة الغرفة المشتركة <span id="noteMeta"></span></div><textarea id="roomNote" placeholder="اكتب هنا أي حاجة للفريق كله... أرقام طلبات، مهام، عناوين" oninput="noteChanged()"></textarea></div>
     <label>الشات 💬 — كل رسالة وملف بيبان باسم اللي بعتها</label>
     <input id="chatSearch" class="search-input" placeholder="🔎 دوّر في الشات..." oninput="rerender()">
@@ -549,13 +578,20 @@ const THEME_COLORS = { poster: '#f6ecd9', gold: '#0a0908', clean: '#f4f7f5', sea
 function setTheme(t) {
   const legacy = { shaabi: 'poster', cool: 'gold', dark: 'gold', light: 'clean', green: 'clean', pink: 'rose' };
   if (legacy[t]) t = legacy[t];
+  const chosen = t;
+  if (t === 'auto') t = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'gold' : 'poster';
   if (!THEME_COLORS[t]) t = 'poster';
   document.body.setAttribute('data-theme', t);
-  try { localStorage.setItem('ab3t-theme', t); } catch (e) {}
-  document.querySelectorAll('[data-theme-btn]').forEach(b => b.classList.toggle('active', b.getAttribute('data-theme-btn') === t));
+  try { localStorage.setItem('ab3t-theme', chosen); } catch (e) {}
+  document.querySelectorAll('[data-theme-btn]').forEach(b => b.classList.toggle('active', b.getAttribute('data-theme-btn') === chosen));
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute('content', THEME_COLORS[t]);
 }
+try {
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+    try { if (localStorage.getItem('ab3t-theme') === 'auto') setTheme('auto'); } catch (e) {}
+  });
+} catch (e) {}
 try { setTheme(localStorage.getItem('ab3t-theme') || 'poster'); } catch (e) { setTheme('poster'); }
 let code = '', password = '', userId = '', pollTimer = null, lastText = '', uploading = false, isAdmin = false, isCreator = false, requestTimer = null, roomLocked = false, graceEndsAt = null, myRole = 'member', myName = '', lastUsers = [];
 let lastMsgCount = null, lastFileCount = null, unreadCount = 0;
@@ -735,12 +771,14 @@ function renderState(d) {
   document.getElementById('sendBtn').disabled = isViewer;
   document.getElementById('micBtn').disabled = isViewer;
   document.getElementById('roomNote').disabled = isViewer;
+  renderCall(d);
   const noteEl = document.getElementById('roomNote');
   if (document.activeElement !== noteEl && noteEl.value !== (d.text || '')) noteEl.value = d.text || '';
   document.getElementById('noteMeta').textContent = d.textUpdatedBy ? '— آخر تعديل: ' + d.textUpdatedBy : '';
   graceEndsAt = d.graceEndsAt || null;
   updateGraceBanner();
   document.getElementById('adminBadge').textContent = isCreator ? '👑 أنت مسؤول الغرفة' : '⭐ أنت مسؤول مشارك';
+  document.getElementById('showPassBtn').classList.toggle('hidden', !isAdmin);
   document.getElementById('lockBtn').textContent = roomLocked ? '🔐 افتح باب الغرفة' : '🔓 اقفل باب الغرفة';
   const pb = document.getElementById('pendingBox');
   const pl = document.getElementById('pendingList');
@@ -1061,6 +1099,10 @@ function cancelRecord() {
   const btn = document.getElementById('micBtn'); btn.classList.remove('recording'); btn.textContent = '🎤';
 }
 function copyCode() { navigator.clipboard.writeText(code).then(() => toast('📋 الكود اتنسخ: ' + code)); }
+async function showPassword() {
+  const r = await showModal({ icon: '🔑', title: 'باسورد الغرفة', body: 'ده الباسورد اللي الناس تدخل بيه مع الكود ' + code, big: password, buttons: [{ label: 'انسخه 📋', value: 'copy' }, { label: 'تمام 👌', value: true, kind: 'secondary' }] });
+  if (r === 'copy') { try { await navigator.clipboard.writeText(password); toast('📋 الباسورد اتنسخ'); } catch (e) {} }
+}
 function copyInvite() {
   const link = location.origin + '/?room=' + code;
   navigator.clipboard.writeText(link).then(() => toast('🔗 لينك الدعوة اتنسخ يا دولي — ابعته لزمايلك والباسورد لوحده'));
@@ -1266,6 +1308,257 @@ async function pickupShared() {
       toast('📤 وصلت مشاركة من بره — ادخل غرفة وهتترفع لوحدها');
     }
   } catch (e) {}
+}
+// ---------- Voice call + screen share (WebRTC mesh, media peer-to-peer) ----------
+let inCall = false, localStream = null, screenStream = null, muted = false;
+const peers = new Map(); // memberId -> { pc, audioEl, analyser }
+let myMemberId = '';
+let audioCtxShared = null;
+function callApi(action, extra) {
+  return fetch('/api/rooms/' + encodeURIComponent(code) + '/call', { method: 'POST', headers: {'Content-Type':'application/json','x-password': password,'x-user-id': userId}, body: JSON.stringify(Object.assign({ action }, extra || {})) }).catch(() => {});
+}
+function sendSignal(to, type, data) {
+  return fetch('/api/rooms/' + encodeURIComponent(code) + '/signal', { method: 'POST', headers: {'Content-Type':'application/json','x-password': password,'x-user-id': userId}, body: JSON.stringify({ to, type, data }) }).catch(() => {});
+}
+async function joinCall() {
+  if (inCall) return;
+  if (myRole !== 'viewer') {
+    try {
+      localStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    } catch (e) {
+      toast('🎙️ مش عارف أوصل للميك — اسمح للموقع بالميكروفون وجرب تاني');
+      return;
+    }
+  }
+  inCall = true; muted = false;
+  await callApi('join');
+  updateCallButtons();
+  toast(myRole === 'viewer' ? '🎙️ دخلت المكالمة سماع بس 👀' : '🎙️ دخلت المكالمة يا دولي');
+  poll();
+}
+async function leaveCall(silent) {
+  if (!inCall) return;
+  inCall = false;
+  for (const [, p] of peers) { try { p.pc.close(); } catch (e) {} if (p.audioEl) p.audioEl.remove(); }
+  peers.clear();
+  if (screenStream) { screenStream.getTracks().forEach(t => t.stop()); screenStream = null; }
+  if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+  document.getElementById('screenWrap').classList.add('hidden');
+  document.getElementById('screenVideo').srcObject = null;
+  updateCallButtons();
+  if (!silent) { await callApi('leave'); toast('🎙️ خرجت من المكالمة'); poll(); }
+}
+function toggleMute() {
+  if (!localStream) return;
+  muted = !muted;
+  localStream.getAudioTracks().forEach(t => { t.enabled = !muted; });
+  document.getElementById('callMuteBtn').textContent = muted ? '🎙️ افتح الميك' : '🔇 اكتم الميك';
+  toast(muted ? '🔇 الميك مكتوم' : '🎙️ الميك شغال');
+}
+async function toggleShare() {
+  if (screenStream) { stopShare(); return; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+    toast('🖥️ مشاركة الشاشة من الكمبيوتر بس يا دولي — الموبايل يتفرج ويسمع');
+    return;
+  }
+  try {
+    screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+  } catch (e) { return; }
+  const track = screenStream.getVideoTracks()[0];
+  track.onended = () => stopShare();
+  for (const [mid, p] of peers) {
+    p.pc.addTrack(track, screenStream);
+    await makeOffer(mid, p);
+  }
+  await callApi('sharing', { sharing: true });
+  document.getElementById('callShareBtn').textContent = '🛑 وقّف المشاركة';
+  showScreen(screenStream, 'شاشتك انت 🖥️');
+  toast('🖥️ شاشتك بتتشارك دلوقتي');
+}
+async function stopShare() {
+  if (!screenStream) return;
+  const track = screenStream.getVideoTracks()[0];
+  screenStream.getTracks().forEach(t => t.stop());
+  screenStream = null;
+  for (const [mid, p] of peers) {
+    const sender = p.pc.getSenders().find(sn => sn.track === track);
+    if (sender) p.pc.removeTrack(sender);
+    await makeOffer(mid, p);
+  }
+  await callApi('sharing', { sharing: false });
+  document.getElementById('callShareBtn').textContent = '🖥️ شارك شاشتك';
+  document.getElementById('screenWrap').classList.add('hidden');
+  document.getElementById('screenVideo').srcObject = null;
+}
+function showScreen(stream, label) {
+  const wrap = document.getElementById('screenWrap');
+  const vid = document.getElementById('screenVideo');
+  vid.srcObject = stream;
+  document.getElementById('screenLabel').textContent = '🖥️ ' + label;
+  wrap.classList.remove('hidden');
+}
+function updateCallButtons() {
+  document.getElementById('callJoinBtn').classList.toggle('hidden', inCall);
+  document.getElementById('callMuteBtn').classList.toggle('hidden', !inCall || myRole === 'viewer');
+  document.getElementById('callShareBtn').classList.toggle('hidden', !inCall || myRole === 'viewer');
+  document.getElementById('callLeaveBtn').classList.toggle('hidden', !inCall);
+}
+function makePeer(memberId, name) {
+  const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] });
+  const peer = { pc, audioEl: null, analyser: null, name: name || '' };
+  peers.set(memberId, peer);
+  if (localStream) localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
+  if (screenStream) screenStream.getVideoTracks().forEach(t => pc.addTrack(t, screenStream));
+  pc.onicecandidate = (e) => { if (e.candidate) sendSignal(memberId, 'ice', e.candidate.toJSON()); };
+  pc.ontrack = (e) => {
+    if (e.track.kind === 'audio') {
+      if (!peer.audioEl) {
+        peer.audioEl = document.createElement('audio');
+        peer.audioEl.autoplay = true;
+        document.getElementById('callAudios').appendChild(peer.audioEl);
+      }
+      peer.audioEl.srcObject = e.streams[0];
+      attachAnalyser(peer, e.streams[0]);
+    } else if (e.track.kind === 'video') {
+      showScreen(e.streams[0], 'شاشة ' + (peer.name || 'حد في المكالمة'));
+      e.track.onended = () => {
+        if (!screenStream) { document.getElementById('screenWrap').classList.add('hidden'); document.getElementById('screenVideo').srcObject = null; }
+      };
+    }
+  };
+  pc.onconnectionstatechange = () => {
+    if (['failed', 'disconnected'].includes(pc.connectionState)) {
+      // one ICE restart attempt by the offering side
+      if (myMemberId && myMemberId < memberId) makeOffer(memberId, peer, true);
+    }
+  };
+  return peer;
+}
+async function makeOffer(memberId, peer, iceRestart) {
+  try {
+    const offer = await peer.pc.createOffer(iceRestart ? { iceRestart: true } : undefined);
+    await peer.pc.setLocalDescription(offer);
+    sendSignal(memberId, 'offer', peer.pc.localDescription.toJSON());
+  } catch (e) {}
+}
+function attachAnalyser(peer, stream) {
+  try {
+    if (!audioCtxShared) audioCtxShared = new (window.AudioContext || window.webkitAudioContext)();
+    const src = audioCtxShared.createMediaStreamSource(stream);
+    peer.analyser = audioCtxShared.createAnalyser();
+    peer.analyser.fftSize = 512;
+    src.connect(peer.analyser);
+  } catch (e) {}
+}
+setInterval(() => {
+  if (!inCall) return;
+  document.querySelectorAll('.call-member').forEach(el => {
+    const mid = el.getAttribute('data-member');
+    let level = 0;
+    if (mid === myMemberId && localStream && !muted) level = 1;
+    const peer = peers.get(mid);
+    if (peer && peer.analyser) {
+      const data = new Uint8Array(peer.analyser.frequencyBinCount);
+      peer.analyser.getByteFrequencyData(data);
+      level = data.reduce((a, b) => a + b, 0) / data.length;
+    }
+    el.classList.toggle('speaking', level > 12);
+  });
+}, 250);
+function renderCall(d) {
+  const members = d.callMembers || [];
+  const me = (d.users || []).find(u => u.isMe);
+  if (me) myMemberId = me.memberId;
+  const title = document.getElementById('callTitle');
+  title.textContent = members.length ? '🎙️ المكالمة شغالة — ' + members.length + ' فيها' : '🎙️ المكالمة الصوتية';
+  const box = document.getElementById('callMembers');
+  box.innerHTML = '';
+  members.forEach(m => {
+    const div = document.createElement('div');
+    div.className = 'call-member';
+    div.setAttribute('data-member', m.memberId);
+    div.appendChild(avatarEl(m.avatar, m.color, m.name));
+    const nm = document.createElement('span');
+    nm.textContent = m.name + (m.isMe ? ' (انت)' : '') + (m.sharing ? ' 🖥️' : '');
+    div.appendChild(nm);
+    box.appendChild(div);
+  });
+  // Drain signaling
+  (d.signals || []).forEach(sig => handleSignal(sig));
+  if (!inCall) return;
+  // Connect to new members; lower memberId offers to avoid glare
+  members.forEach(m => {
+    if (m.isMe || peers.has(m.memberId)) return;
+    const peer = makePeer(m.memberId, m.name);
+    if (myMemberId < m.memberId) makeOffer(m.memberId, peer);
+  });
+  // Drop peers who left
+  for (const [mid, p] of peers) {
+    if (!members.some(m => m.memberId === mid)) {
+      try { p.pc.close(); } catch (e) {}
+      if (p.audioEl) p.audioEl.remove();
+      peers.delete(mid);
+    }
+  }
+}
+async function handleSignal(sig) {
+  if (!inCall) return;
+  let peer = peers.get(sig.from);
+  if (sig.type === 'offer') {
+    if (!peer) peer = makePeer(sig.from, sig.fromName);
+    try {
+      await peer.pc.setRemoteDescription(new RTCSessionDescription(sig.data));
+      const answer = await peer.pc.createAnswer();
+      await peer.pc.setLocalDescription(answer);
+      sendSignal(sig.from, 'answer', peer.pc.localDescription.toJSON());
+    } catch (e) {}
+  } else if (sig.type === 'answer' && peer) {
+    try { await peer.pc.setRemoteDescription(new RTCSessionDescription(sig.data)); } catch (e) {}
+  } else if (sig.type === 'ice' && peer) {
+    try { await peer.pc.addIceCandidate(new RTCIceCandidate(sig.data)); } catch (e) {}
+  }
+}
+// ---------- Export chat / font size / stats ----------
+function exportChat() {
+  if (!lastState) return;
+  const lines = ['ابعت يا دولي — شات غرفة: ' + (lastState.name || '') + ' (' + code + ')', 'اتصدّر: ' + new Date().toLocaleString('ar-EG'), ''];
+  if (lastState.text) lines.push('📝 نوتة الغرفة:', lastState.text, '');
+  (lastState.messages || []).forEach(m => {
+    const t = new Date(m.time).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+    const body = m.deleted ? '🚫 الرسالة دي اتمسحت' : m.type === 'voice' ? '🎙️ ريكورد صوتي' : (m.text || '');
+    lines.push('[' + t + '] ' + (m.name || 'ضيف') + ': ' + body);
+  });
+  if ((lastState.files || []).length) {
+    lines.push('', '📁 الملفات اللي اتبعتت:');
+    lastState.files.forEach(f => lines.push('- ' + f.name + ' (' + (f.uploadedBy || 'ضيف') + ')'));
+  }
+  const blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'شات-ابعت-يا-دولي-' + code + '.txt';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  toast('📄 الشات اتصدّر يا دولي');
+}
+function fontSize(delta) {
+  let cur = 15;
+  try { cur = parseInt(localStorage.getItem('ab3t-fontsize') || '15', 10) || 15; } catch (e) {}
+  cur = Math.min(20, Math.max(13, cur + delta));
+  document.documentElement.style.setProperty('--chat-font', cur + 'px');
+  try { localStorage.setItem('ab3t-fontsize', String(cur)); } catch (e) {}
+}
+try { const fs0 = parseInt(localStorage.getItem('ab3t-fontsize') || '15', 10); if (fs0) document.documentElement.style.setProperty('--chat-font', fs0 + 'px'); } catch (e) {}
+function sessionStats() {
+  if (!lastState) return '';
+  const msgCount = {}, fileCount = {};
+  (lastState.messages || []).forEach(m => { if (!m.deleted) msgCount[m.name || 'ضيف'] = (msgCount[m.name || 'ضيف'] || 0) + 1; });
+  (lastState.files || []).forEach(f => { fileCount[f.uploadedBy || 'ضيف'] = (fileCount[f.uploadedBy || 'ضيف'] || 0) + 1; });
+  const top = (obj) => Object.entries(obj).sort((a, b) => b[1] - a[1])[0];
+  const parts = [];
+  const tm = top(msgCount), tf = top(fileCount);
+  if (tm) parts.push('🏆 أكتر واحد اتكلم: ' + tm[0] + ' (' + tm[1] + ' رسالة)');
+  if (tf) parts.push('📦 أكتر واحد بعت ملفات: ' + tf[0] + ' (' + tf[1] + ' ملف)');
+  return parts.join('\n');
 }
 function linkify(el, text) {
   const parts = String(text).split(/(https?:\/\/[^\s]+)/g);
@@ -1544,7 +1837,8 @@ async function leaveRoom() {
 async function endSession() {
   const nFiles = lastState && lastState.files ? lastState.files.length : 0;
   const nMsgs = lastState && lastState.messages ? lastState.messages.length : 0;
-  const choice = await showModal({ icon: '🧹', title: 'تقفل الجلسة وتمسح كل حاجة؟', body: 'في ' + nFiles + ' ملف و' + nMsgs + ' رسالة هيتمسحوا خالص من السيرفر، ومحدش هيعرف يرجعهم.', buttons: [
+  const statsLine = sessionStats();
+  const choice = await showModal({ icon: '🧹', title: 'تقفل الجلسة وتمسح كل حاجة؟', body: 'في ' + nFiles + ' ملف و' + nMsgs + ' رسالة هيتمسحوا خالص من السيرفر، ومحدش هيعرف يرجعهم.' + (statsLine ? '\n' + statsLine : ''), buttons: [
     ...(nFiles ? [{ label: 'نزّل الملفات ZIP الأول 📦', value: 'zip', kind: 'secondary' }] : []),
     { label: 'أيوه، امسح كل حاجة 🧹', value: true, kind: 'danger' },
     { label: 'لأ، استنى ✋', value: false, kind: 'secondary' },
