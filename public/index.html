@@ -388,6 +388,13 @@
   .poll-bar { position: absolute; inset: 0; background: rgba(0,0,0,0.12); transform-origin: right; }
   .timer-banner { background: var(--warn-bg); color: var(--warn-text); border: var(--warn-border); font-weight: 900; text-align: center; border-radius: 12px; padding: 10px; margin-bottom: 10px; font-size: 18px; }
   .screen-stage { position: relative; }
+  body.call-popup header, body.call-popup .hero, body.call-popup #homeView,
+  body.call-popup .note-box, body.call-popup #chatSearch, body.call-popup #pinnedBar,
+  body.call-popup #chatLog, body.call-popup #typingLine, body.call-popup .expire-row,
+  body.call-popup .room-actions, body.call-popup #onlineLine, body.call-popup #onlineNames,
+  body.call-popup .room-col + .room-col { display: none !important; }
+  body.call-popup .room-grid { grid-template-columns: 1fr !important; }
+  body.call-popup .screen-wrap video, body.call-popup #screenImg { max-height: 70vh !important; }
   #annotateCanvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
   .lightbox { position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,0.92); display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 12px; }
   .lightbox img { max-width: 94vw; max-height: 80vh; border-radius: 14px; box-shadow: 0 20px 60px rgba(0,0,0,0.6); }
@@ -541,6 +548,7 @@
         <button class="secondary hidden" id="callShareBtn" onclick="toggleShare()">🖥️ شارك شاشتك</button>
         <button class="secondary hidden" id="callCamBtn" onclick="toggleCam()">📷 افتح الكاميرا</button>
         <button class="danger hidden" id="callLeaveBtn" onclick="leaveCall()">اخرج من المكالمة</button>
+        <button class="secondary" id="callWindowBtn" onclick="openCallWindow()">🪟 نافذة لوحدها</button>
       </div>
       <div id="callControls" class="hidden" style="margin-top:10px;">
         <div class="note-meta">👑 تحكم المسؤول في المكالمة:</div>
@@ -1186,8 +1194,13 @@ function forgetSession(roomCode) {
   } catch (e) {}
   document.getElementById('resumeBox').classList.add('hidden');
 }
-async function resumeRoom() {
-  const sess = latestSession();
+function openCallWindow() {
+  const w = window.open(location.origin + '/?room=' + encodeURIComponent(code) + '&call=1', 'ab3t-call-' + code, 'width=950,height=780');
+  if (!w) toast('🪟 المتصفح منع النافذة — اسمح بالنوافذ المنبثقة للموقع');
+  else toast('🪟 المكالمة اتفتحت في نافذة لوحدها');
+}
+async function resumeRoom(sessArg) {
+  const sess = sessArg || latestSession();
   if (!sess) return;
   try {
     const r = await fetch('/api/rooms/' + encodeURIComponent(sess.code) + '/state?password=' + encodeURIComponent(sess.password) + '&userId=' + encodeURIComponent(sess.userId));
@@ -2359,8 +2372,17 @@ try {
   }
 } catch (e) {}
 try {
-  const roomParam = new URLSearchParams(location.search).get('room');
-  if (roomParam) { showTab('join'); document.getElementById('joinCode').value = roomParam.toUpperCase().slice(0, 6); }
+  const params = new URLSearchParams(location.search);
+  const roomParam = params.get('room');
+  if (params.get('call') === '1') {
+    document.body.classList.add('call-popup');
+    document.title = '🎙️ مكالمة ابعت يا دولي';
+    const all = JSON.parse(localStorage.getItem('ab3t-sessions') || '{}');
+    const sess = (roomParam && all[roomParam.toUpperCase()]) || latestSession();
+    if (sess) {
+      resumeRoom(sess).then(() => setTimeout(() => { if (code && !inCall) joinCall(); }, 1200));
+    }
+  } else if (roomParam) { showTab('join'); document.getElementById('joinCode').value = roomParam.toUpperCase().slice(0, 6); }
 } catch (e) {}
 if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/sw.js').catch(() => {}); }
 soundLabel();
