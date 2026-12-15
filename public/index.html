@@ -1407,7 +1407,9 @@ function updateCallButtons() {
 function callStatus(text) { const st = document.getElementById('callStatus'); if (st) st.textContent = text; }
 function makePeer(memberId, name) {
   callStatus('بيجهز الاتصال بـ' + (name || 'الطرف التاني') + '…');
-  const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] });
+  const PC = window.RTCPeerConnection || window.webkitRTCPeerConnection || window.mozRTCPeerConnection;
+  if (!PC) throw new Error('المتصفح ده مش داعم المكالمات (WebRTC مقفول) — جرب كروم محدّث');
+  const pc = new PC({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] });
   const peer = { pc, audioEl: null, analyser: null, name: name || '', pendingIce: [], remoteSet: false };
   peers.set(memberId, peer);
   if (localStream) localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
