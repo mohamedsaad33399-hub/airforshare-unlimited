@@ -1312,6 +1312,9 @@ async function pickupShared() {
 }
 // ---------- Voice call + screen share (WebRTC mesh, media peer-to-peer) ----------
 let inCall = false, localStream = null, screenStream = null, muted = false, signalChain = Promise.resolve();
+const relayMode = !(window.RTCPeerConnection || window.webkitRTCPeerConnection || window.mozRTCPeerConnection);
+let relayCtx = null, relayNode = null, relaySeq = 0, relayTimer = null, lastCallMembers = [];
+const relayLastSeq = {}, relayNextPlay = {}, relayLevels = {};
 const peers = new Map(); // memberId -> { pc, audioEl, analyser }
 let myMemberId = '';
 let audioCtxShared = null;
@@ -1334,12 +1337,17 @@ async function joinCall() {
   inCall = true; muted = false;
   await callApi('join');
   updateCallButtons();
+  if (relayMode) {
+    startRelay();
+    callStatus('وضع بديل شغال: الصوت بيعدي على السيرفر (تأخير بسيط)');
+  }
   toast(myRole === 'viewer' ? '🎙️ دخلت المكالمة سماع بس 👀' : '🎙️ دخلت المكالمة يا دولي');
   poll();
 }
 async function leaveCall(silent) {
   if (!inCall) return;
   inCall = false;
+  stopRelay();
   for (const [, p] of peers) { try { p.pc.close(); } catch (e) {} if (p.audioEl) p.audioEl.remove(); }
   peers.clear();
   if (screenStream) { screenStream.getTracks().forEach(t => t.stop()); screenStream = null; }
@@ -1467,6 +1475,8 @@ setInterval(() => {
     const mid = el.getAttribute('data-member');
     let level = 0;
     if (mid === myMemberId && localStream && !muted) level = 1;
+    const rl = relayLevels[mid];
+    if (rl && Date.now() - rl.time < 600 && rl.level > 0.08) level = 99;
     const peer = peers.get(mid);
     if (peer && peer.analyser) {
       const data = new Uint8Array(peer.analyser.frequencyBinCount);
@@ -1494,9 +1504,10 @@ function renderCall(d) {
     div.appendChild(nm);
     box.appendChild(div);
   });
+  lastCallMembers = members;
   // Drain signaling — strictly in order (offer before its ICE candidates)
   (d.signals || []).forEach(sig => { signalChain = signalChain.then(() => handleSignal(sig)).catch(() => {}); });
-  if (!inCall) return;
+  if (!inCall || relayMode) return;
   // Connect to new members; lower memberId offers to avoid glare
   members.forEach(m => {
     if (m.isMe || peers.has(m.memberId)) return;
@@ -1584,6 +1595,86 @@ function sessionStats() {
   if (tm) parts.push('🏆 أكتر واحد اتكلم: ' + tm[0] + ' (' + tm[1] + ' رسالة)');
   if (tf) parts.push('📦 أكتر واحد بعت ملفات: ' + tf[0] + ' (' + tf[1] + ' ملف)');
   return parts.join('\n');
+}
+// ---------- Relayed audio fallback (no WebRTC): PCM16 16kHz via server ----------
+function startRelay() {
+  if (myRole !== 'viewer' && localStream) {
+    try {
+      relayCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const src = relayCtx.createMediaStreamSource(localStream);
+      relayNode = relayCtx.createScriptProcessor(4096, 1, 1);
+      const ratio = relayCtx.sampleRate / 16000;
+      let acc = [];
+      relayNode.onaudioprocess = (e) => {
+        if (!inCall || muted) return;
+        const input = e.inputBuffer.getChannelData(0);
+        let level = 0;
+        for (let i = 0; i < input.length; i += Math.max(1, Math.round(ratio))) {
+          const v = Math.max(-1, Math.min(1, input[i]));
+          acc.push(Math.round(v * 32767));
+          level = Math.max(level, Math.abs(v));
+        }
+        relayLevels[myMemberId] = { level, time: Date.now() };
+        while (acc.length >= 4000) {
+          const chunk = acc.splice(0, 4000);
+          const buf = new Int16Array(chunk);
+          relaySeq += 1;
+          fetch('/api/rooms/' + encodeURIComponent(code) + '/call-audio', {
+            method: 'POST',
+            headers: { 'x-password': password, 'x-user-id': userId, 'x-seq': String(relaySeq), 'Content-Type': 'application/octet-stream' },
+            body: buf.buffer,
+          }).catch(() => {});
+        }
+      };
+      src.connect(relayNode);
+      relayNode.connect(relayCtx.destination);
+    } catch (e) { callStatus('مش عارف أشغل وضع الصوت البديل: ' + (e && e.message || e)); }
+  }
+  relayTimer = setInterval(relayReceive, 300);
+}
+function stopRelay() {
+  if (relayTimer) { clearInterval(relayTimer); relayTimer = null; }
+  if (relayNode) { try { relayNode.disconnect(); } catch (e) {} relayNode = null; }
+  if (relayCtx) { try { relayCtx.close(); } catch (e) {} relayCtx = null; }
+}
+async function relayReceive() {
+  if (!inCall) return;
+  for (const m of lastCallMembers) {
+    if (m.isMe) continue;
+    const last = relayLastSeq[m.memberId] || 0;
+    if (!m.audioSeq || m.audioSeq <= last) continue;
+    try {
+      const r = await fetch('/api/rooms/' + encodeURIComponent(code) + '/call-audio?memberId=' + encodeURIComponent(m.memberId) + '&from=' + last, { headers: { 'x-password': password, 'x-user-id': userId } });
+      if (!r.ok) continue;
+      const d = await r.json();
+      (d.chunks || []).forEach(c => {
+        relayLastSeq[m.memberId] = Math.max(relayLastSeq[m.memberId] || 0, c.seq);
+        playRelayChunk(m.memberId, c.b64);
+      });
+    } catch (e) {}
+  }
+}
+function playRelayChunk(memberId, b64) {
+  try {
+    if (!audioCtxShared) audioCtxShared = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtxShared.state === 'suspended') audioCtxShared.resume();
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const pcm = new Int16Array(bytes.buffer);
+    const buffer = audioCtxShared.createBuffer(1, pcm.length, 16000);
+    const ch = buffer.getChannelData(0);
+    let level = 0;
+    for (let i = 0; i < pcm.length; i++) { ch[i] = pcm[i] / 32768; level = Math.max(level, Math.abs(ch[i])); }
+    relayLevels[memberId] = { level, time: Date.now() };
+    const src = audioCtxShared.createBufferSource();
+    src.buffer = buffer;
+    src.connect(audioCtxShared.destination);
+    const now = audioCtxShared.currentTime;
+    const startAt = Math.max(now + 0.05, relayNextPlay[memberId] || 0);
+    src.start(startAt);
+    relayNextPlay[memberId] = startAt + buffer.duration;
+  } catch (e) {}
 }
 function linkify(el, text) {
   const parts = String(text).split(/(https?:\/\/[^\s]+)/g);
