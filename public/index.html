@@ -1404,7 +1404,9 @@ function updateCallButtons() {
   document.getElementById('callShareBtn').classList.toggle('hidden', !inCall || myRole === 'viewer');
   document.getElementById('callLeaveBtn').classList.toggle('hidden', !inCall);
 }
+function callStatus(text) { const st = document.getElementById('callStatus'); if (st) st.textContent = text; }
 function makePeer(memberId, name) {
+  callStatus('بيجهز الاتصال بـ' + (name || 'الطرف التاني') + '…');
   const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] });
   const peer = { pc, audioEl: null, analyser: null, name: name || '', pendingIce: [], remoteSet: false };
   peers.set(memberId, peer);
@@ -1429,9 +1431,11 @@ function makePeer(memberId, name) {
       };
     }
   };
+  pc.oniceconnectionstatechange = () => {
+    callStatus('حالة الاتصال بـ' + (peer.name || 'الطرف التاني') + ': ' + ({ connected: 'متصل ✅', completed: 'متصل ✅', checking: 'بيتصل…', disconnected: 'اتقطع، بيحاول تاني…', failed: 'فشل الاتصال ❌', closed: 'اتقفل', new: 'بيجهز…' }[pc.iceConnectionState] || pc.iceConnectionState));
+  };
   pc.onconnectionstatechange = () => {
-    const st = document.getElementById('callStatus');
-    if (st) st.textContent = 'حالة الاتصال بـ' + (peer.name || 'الطرف التاني') + ': ' + ({ connected: 'متصل ✅', connecting: 'بيتصل…', disconnected: 'اتقطع، بيحاول تاني…', failed: 'فشل الاتصال ❌', closed: 'اتقفل' }[pc.connectionState] || pc.connectionState);
+    callStatus('حالة الاتصال بـ' + (peer.name || 'الطرف التاني') + ': ' + ({ connected: 'متصل ✅', connecting: 'بيتصل…', disconnected: 'اتقطع، بيحاول تاني…', failed: 'فشل الاتصال ❌', closed: 'اتقفل' }[pc.connectionState] || pc.connectionState));
     if (['failed', 'disconnected'].includes(pc.connectionState)) {
       if (myMemberId && myMemberId < memberId) makeOffer(memberId, peer, true);
     }
@@ -1442,6 +1446,7 @@ async function makeOffer(memberId, peer, iceRestart) {
   try {
     const offer = await peer.pc.createOffer(iceRestart ? { iceRestart: true } : undefined);
     await peer.pc.setLocalDescription(offer);
+    callStatus('بعت طلب الاتصال، مستني الرد…');
     sendSignal(memberId, 'offer', peer.pc.localDescription.toJSON());
   } catch (e) {}
 }
@@ -1517,6 +1522,7 @@ async function handleSignal(sig) {
       peer.pendingIce = [];
       const answer = await peer.pc.createAnswer();
       await peer.pc.setLocalDescription(answer);
+      callStatus('وصل طلب الاتصال وبعت الرد، بيتصل…');
       sendSignal(sig.from, 'answer', peer.pc.localDescription.toJSON());
     } catch (e) {}
   } else if (sig.type === 'answer' && peer) {
@@ -1525,6 +1531,7 @@ async function handleSignal(sig) {
       peer.remoteSet = true;
       for (const c of peer.pendingIce) { try { await peer.pc.addIceCandidate(new RTCIceCandidate(c)); } catch (e) {} }
       peer.pendingIce = [];
+      callStatus('وصل الرد، بيتصل…');
     } catch (e) {}
   } else if (sig.type === 'ice') {
     if (!peer) peer = makePeer(sig.from, sig.fromName);
