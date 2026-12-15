@@ -525,6 +525,7 @@
         <button class="danger hidden" id="callLeaveBtn" onclick="leaveCall()">اخرج من المكالمة</button>
       </div>
       <div class="call-members" id="callMembers"></div>
+      <div class="note-meta" id="callStatus"></div>
       <div class="screen-wrap hidden" id="screenWrap"><div class="screen-label" id="screenLabel"></div><video id="screenVideo" autoplay playsinline></video></div>
       <div id="callAudios" class="hidden"></div>
     </div>
@@ -1310,7 +1311,7 @@ async function pickupShared() {
   } catch (e) {}
 }
 // ---------- Voice call + screen share (WebRTC mesh, media peer-to-peer) ----------
-let inCall = false, localStream = null, screenStream = null, muted = false;
+let inCall = false, localStream = null, screenStream = null, muted = false, signalChain = Promise.resolve();
 const peers = new Map(); // memberId -> { pc, audioEl, analyser }
 let myMemberId = '';
 let audioCtxShared = null;
@@ -1405,7 +1406,7 @@ function updateCallButtons() {
 }
 function makePeer(memberId, name) {
   const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] });
-  const peer = { pc, audioEl: null, analyser: null, name: name || '' };
+  const peer = { pc, audioEl: null, analyser: null, name: name || '', pendingIce: [], remoteSet: false };
   peers.set(memberId, peer);
   if (localStream) localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
   if (screenStream) screenStream.getVideoTracks().forEach(t => pc.addTrack(t, screenStream));
@@ -1418,6 +1419,8 @@ function makePeer(memberId, name) {
         document.getElementById('callAudios').appendChild(peer.audioEl);
       }
       peer.audioEl.srcObject = e.streams[0];
+      peer.audioEl.muted = false; peer.audioEl.volume = 1;
+      peer.audioEl.play().catch(() => {});
       attachAnalyser(peer, e.streams[0]);
     } else if (e.track.kind === 'video') {
       showScreen(e.streams[0], 'شاشة ' + (peer.name || 'حد في المكالمة'));
@@ -1427,8 +1430,9 @@ function makePeer(memberId, name) {
     }
   };
   pc.onconnectionstatechange = () => {
+    const st = document.getElementById('callStatus');
+    if (st) st.textContent = 'حالة الاتصال بـ' + (peer.name || 'الطرف التاني') + ': ' + ({ connected: 'متصل ✅', connecting: 'بيتصل…', disconnected: 'اتقطع، بيحاول تاني…', failed: 'فشل الاتصال ❌', closed: 'اتقفل' }[pc.connectionState] || pc.connectionState);
     if (['failed', 'disconnected'].includes(pc.connectionState)) {
-      // one ICE restart attempt by the offering side
       if (myMemberId && myMemberId < memberId) makeOffer(memberId, peer, true);
     }
   };
@@ -1483,8 +1487,8 @@ function renderCall(d) {
     div.appendChild(nm);
     box.appendChild(div);
   });
-  // Drain signaling
-  (d.signals || []).forEach(sig => handleSignal(sig));
+  // Drain signaling — strictly in order (offer before its ICE candidates)
+  (d.signals || []).forEach(sig => { signalChain = signalChain.then(() => handleSignal(sig)).catch(() => {}); });
   if (!inCall) return;
   // Connect to new members; lower memberId offers to avoid glare
   members.forEach(m => {
@@ -1508,14 +1512,24 @@ async function handleSignal(sig) {
     if (!peer) peer = makePeer(sig.from, sig.fromName);
     try {
       await peer.pc.setRemoteDescription(new RTCSessionDescription(sig.data));
+      peer.remoteSet = true;
+      for (const c of peer.pendingIce) { try { await peer.pc.addIceCandidate(new RTCIceCandidate(c)); } catch (e) {} }
+      peer.pendingIce = [];
       const answer = await peer.pc.createAnswer();
       await peer.pc.setLocalDescription(answer);
       sendSignal(sig.from, 'answer', peer.pc.localDescription.toJSON());
     } catch (e) {}
   } else if (sig.type === 'answer' && peer) {
-    try { await peer.pc.setRemoteDescription(new RTCSessionDescription(sig.data)); } catch (e) {}
-  } else if (sig.type === 'ice' && peer) {
-    try { await peer.pc.addIceCandidate(new RTCIceCandidate(sig.data)); } catch (e) {}
+    try {
+      await peer.pc.setRemoteDescription(new RTCSessionDescription(sig.data));
+      peer.remoteSet = true;
+      for (const c of peer.pendingIce) { try { await peer.pc.addIceCandidate(new RTCIceCandidate(c)); } catch (e) {} }
+      peer.pendingIce = [];
+    } catch (e) {}
+  } else if (sig.type === 'ice') {
+    if (!peer) peer = makePeer(sig.from, sig.fromName);
+    if (peer.remoteSet) { try { await peer.pc.addIceCandidate(new RTCIceCandidate(sig.data)); } catch (e) {} }
+    else peer.pendingIce.push(sig.data);
   }
 }
 // ---------- Export chat / font size / stats ----------
