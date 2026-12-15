@@ -1618,7 +1618,7 @@ function sessionStats() {
 }
 // ---------- Relayed audio fallback (no WebRTC): PCM16 16kHz via server ----------
 function startRelayReceive() {
-  if (!relayTimer) relayTimer = setInterval(relayReceive, 300);
+  if (!relayTimer) relayTimer = setInterval(relayReceive, 200);
 }
 function startRelayCapture() {
   if (relaySending) return;
@@ -1628,7 +1628,7 @@ function startRelayCapture() {
       relayCtx = new (window.AudioContext || window.webkitAudioContext)();
       const src = relayCtx.createMediaStreamSource(localStream);
       relayNode = relayCtx.createScriptProcessor(4096, 1, 1);
-      const ratio = relayCtx.sampleRate / 16000;
+      const ratio = relayCtx.sampleRate / 24000;
       let acc = [];
       relayNode.onaudioprocess = (e) => {
         if (!inCall || muted) return;
@@ -1640,8 +1640,8 @@ function startRelayCapture() {
           level = Math.max(level, Math.abs(v));
         }
         relayLevels[myMemberId] = { level, time: Date.now() };
-        while (acc.length >= 4000) {
-          const chunk = acc.splice(0, 4000);
+        while (acc.length >= 4800) {
+          const chunk = acc.splice(0, 4800);
           const buf = new Int16Array(chunk);
           relaySeq += 1;
           fetch('/api/rooms/' + encodeURIComponent(code) + '/call-audio', {
@@ -1688,7 +1688,7 @@ function playRelayChunk(memberId, b64) {
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     const pcm = new Int16Array(bytes.buffer);
-    const buffer = audioCtxShared.createBuffer(1, pcm.length, 16000);
+    const buffer = audioCtxShared.createBuffer(1, pcm.length, 24000);
     const ch = buffer.getChannelData(0);
     let level = 0;
     for (let i = 0; i < pcm.length; i++) { ch[i] = pcm[i] / 32768; level = Math.max(level, Math.abs(ch[i])); }
