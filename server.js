@@ -99,6 +99,7 @@ function roomPublic(room, userId) {
     textUpdatedBy: room.textUpdatedBy || '',
     callMembers: [...(room.callMembers || [])].map(uid => { const u = room.users.get(uid); return u ? { memberId: u.memberId || '', name: u.name || 'ضيف', avatar: u.avatar || '', color: u.color || avatarColor(u.name), sharing: !!u.sharing, isMe: uid === userId, audioSeq: u.audioSeq || 0 } : null; }).filter(Boolean),
     signals: (() => { const q = room.signalQueue && room.signalQueue.get(userId); if (!q || !q.length) return []; room.signalQueue.set(userId, []); return q; })(),
+    screen: (room.screenFrame && Date.now() - room.screenFrame.time < 5000) ? { seq: room.screenFrame.seq, name: room.screenFrame.name, memberId: room.screenFrame.memberId } : null,
     messages: (room.messages || []).filter(mm => !mm.expiresAt || mm.expiresAt > Date.now()),
     storageBytes: roomStorageBytes(room),
     maxRoomMB: MAX_ROOM_MB,
@@ -293,7 +294,7 @@ const server = http.createServer(async (req, res) => {
         expiresAt: ttlMin ? Date.now() + ttlMin * 60000 : null,
         viewerPasswordHash: viewerPassword ? hashPassword(viewerPassword, salt) : null,
         pinnedFileId: null, textUpdatedBy: '',
-        callMembers: new Set(), signalQueue: new Map(), audioQueues: new Map(),
+        callMembers: new Set(), signalQueue: new Map(), audioQueues: new Map(), screenFrame: null,
         text: '', textUpdatedAt: null, files: new Map(), messages: [], voices: new Map(),
         users: new Map([[userId, { lastSeen: Date.now(), name: userName, avatar: userAvatar, color: avatarColor(userName), memberId: crypto.randomUUID().slice(0, 8) }]]),
         locked: false,
@@ -587,6 +588,24 @@ const server = http.createServer(async (req, res) => {
       if (!senderId || !room.audioQueues) return sendJson(res, 200, { chunks: [] });
       const q = (room.audioQueues.get(senderId) || []).filter(c => c.seq > from).slice(-12);
       return sendJson(res, 200, { chunks: q.map(c => ({ seq: c.seq, b64: c.buf.toString('base64') })) });
+    }
+    // Relayed screen frames fallback (JPEG snapshots, latest only)
+    if (sub === 'call-screen' && req.method === 'POST') {
+      if (!room.callMembers || !room.callMembers.has(userId)) return sendJson(res, 403, { error: 'انت مش في المكالمة' });
+      const chunks = []; let size = 0;
+      await new Promise((resolve) => {
+        req.on('data', (c) => { size += c.length; if (size <= 524288) chunks.push(c); });
+        req.on('end', resolve); req.on('error', resolve);
+      });
+      const u = room.users.get(userId);
+      room.screenFrame = { seq: (room.screenFrame ? room.screenFrame.seq + 1 : 1), buf: Buffer.concat(chunks), name: u ? u.name : 'ضيف', memberId: u ? u.memberId : '', time: Date.now() };
+      notifyRoom(room);
+      return sendJson(res, 200, { ok: true, seq: room.screenFrame.seq });
+    }
+    if (sub === 'call-screen' && req.method === 'GET') {
+      if (!room.screenFrame) return sendJson(res, 404, { error: 'مفيش شاشة بتتشارك' });
+      res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' });
+      return res.end(room.screenFrame.buf);
     }
     // Typing indicator (expires by itself after 4s)
     if (req.method === 'POST' && sub === 'typing') {
