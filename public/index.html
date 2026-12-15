@@ -542,6 +542,12 @@
         <button class="secondary hidden" id="callCamBtn" onclick="toggleCam()">📷 افتح الكاميرا</button>
         <button class="danger hidden" id="callLeaveBtn" onclick="leaveCall()">اخرج من المكالمة</button>
       </div>
+      <div id="callControls" class="hidden" style="margin-top:10px;">
+        <div class="note-meta">👑 تحكم المسؤول في المكالمة:</div>
+        <label style="display:inline-flex;align-items:center;gap:6px;margin-inline-end:14px;font-weight:800;"><input type="checkbox" id="setCall" checked onchange="callSetting('call', this.checked)" style="width:20px;height:20px;"> 🎙️ المكالمة</label>
+        <label style="display:inline-flex;align-items:center;gap:6px;margin-inline-end:14px;font-weight:800;"><input type="checkbox" id="setCamera" checked onchange="callSetting('camera', this.checked)" style="width:20px;height:20px;"> 📷 الكاميرا</label>
+        <label style="display:inline-flex;align-items:center;gap:6px;font-weight:800;"><input type="checkbox" id="setScreen" checked onchange="callSetting('screen', this.checked)" style="width:20px;height:20px;"> 🖥️ مشاركة الشاشة</label>
+      </div>
       <div class="call-members" id="callMembers"></div>
       <div class="cam-grid" id="camGrid"></div>
       <div class="note-meta" id="callStatus"></div>
@@ -793,6 +799,11 @@ function renderState(d) {
   document.getElementById('sendBtn').disabled = isViewer;
   document.getElementById('micBtn').disabled = isViewer;
   document.getElementById('roomNote').disabled = isViewer;
+  callSettings = d.callSettings || { call: true, camera: true, screen: true };
+  document.getElementById('callControls').classList.toggle('hidden', !isAdmin);
+  document.getElementById('setCall').checked = callSettings.call !== false;
+  document.getElementById('setCamera').checked = callSettings.camera !== false;
+  document.getElementById('setScreen').checked = callSettings.screen !== false;
   renderCall(d);
   renderTasks(d);
   renderPoll(d);
@@ -1340,6 +1351,7 @@ async function pickupShared() {
 let inCall = false, localStream = null, screenStream = null, muted = false, signalChain = Promise.resolve();
 const relayMode = !(window.RTCPeerConnection || window.webkitRTCPeerConnection || window.mozRTCPeerConnection);
 let relayCtx = null, relayNode = null, relaySeq = 0, relayTimer = null, lastCallMembers = [], relaySending = false, screenFrameTimer = null, lastScreenSeq = 0;
+let callSettings = { call: true, camera: true, screen: true };
 const relayLastSeq = {}, relayNextPlay = {}, relayLevels = {};
 const peers = new Map(); // memberId -> { pc, audioEl, analyser }
 let myMemberId = '';
@@ -1350,8 +1362,15 @@ function callApi(action, extra) {
 function sendSignal(to, type, data) {
   return fetch('/api/rooms/' + encodeURIComponent(code) + '/signal', { method: 'POST', headers: {'Content-Type':'application/json','x-password': password,'x-user-id': userId}, body: JSON.stringify({ to, type, data }) }).catch(() => {});
 }
+async function callSetting(key, value) {
+  const body = {}; body[key] = value;
+  await fetch('/api/rooms/' + encodeURIComponent(code) + '/call-settings', { method: 'POST', headers: {'Content-Type':'application/json','x-password': password,'x-user-id': userId}, body: JSON.stringify(body) }).catch(() => {});
+  toast(value ? '✅ اتفتحت للغرفة' : '🔒 اتقفلت على الغرفة (المسؤول يقدر يستخدمها)');
+  poll();
+}
 async function joinCall() {
   if (inCall) return;
+  if (callSettings.call === false && !isAdmin) { toast('🔒 المسؤول قافل المكالمة في الغرفة دي'); return; }
   if (myRole !== 'viewer') {
     try {
       localStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
@@ -1403,6 +1422,7 @@ function toggleMute() {
 }
 async function toggleShare() {
   if (screenStream) { stopShare(); return; }
+  if (callSettings.screen === false && !isAdmin) { toast('🔒 المسؤول قافل مشاركة الشاشة في الغرفة دي'); return; }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
     toast('🖥️ مشاركة الشاشة من الكمبيوتر بس يا دولي — الموبايل يتفرج ويسمع');
     return;
@@ -1776,6 +1796,7 @@ let camStream = null, camTimer = null;
 const camLastSeq = {};
 async function toggleCam() {
   if (camStream) { stopCam(); document.getElementById('callCamBtn').textContent = '📷 افتح الكاميرا'; return; }
+  if (callSettings.camera === false && !isAdmin) { toast('🔒 المسؤول قافل الكاميرا في الغرفة دي'); return; }
   try {
     camStream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
   } catch (e) { toast('📷 مش عارف أوصل للكاميرا — اسمح للموقع بالكاميرا'); return; }
