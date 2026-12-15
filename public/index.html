@@ -526,7 +526,7 @@
       </div>
       <div class="call-members" id="callMembers"></div>
       <div class="note-meta" id="callStatus"></div>
-      <div class="screen-wrap hidden" id="screenWrap"><div class="screen-label" id="screenLabel"></div><video id="screenVideo" autoplay playsinline></video></div>
+      <div class="screen-wrap hidden" id="screenWrap"><div class="screen-label" id="screenLabel"></div><video id="screenVideo" autoplay playsinline></video><img id="screenImg" class="hidden" style="width:100%;max-height:60vh;object-fit:contain;border-radius:14px;background:#000;" alt="الشاشة المشتركة"></div>
       <div id="callAudios" class="hidden"></div>
     </div>
     <div class="note-box"><div class="note-meta">📝 نوتة الغرفة المشتركة <span id="noteMeta"></span></div><textarea id="roomNote" placeholder="اكتب هنا أي حاجة للفريق كله... أرقام طلبات، مهام، عناوين" oninput="noteChanged()"></textarea></div>
@@ -1313,7 +1313,7 @@ async function pickupShared() {
 // ---------- Voice call + screen share (WebRTC mesh, media peer-to-peer) ----------
 let inCall = false, localStream = null, screenStream = null, muted = false, signalChain = Promise.resolve();
 const relayMode = !(window.RTCPeerConnection || window.webkitRTCPeerConnection || window.mozRTCPeerConnection);
-let relayCtx = null, relayNode = null, relaySeq = 0, relayTimer = null, lastCallMembers = [];
+let relayCtx = null, relayNode = null, relaySeq = 0, relayTimer = null, lastCallMembers = [], relaySending = false, screenFrameTimer = null, lastScreenSeq = 0;
 const relayLastSeq = {}, relayNextPlay = {}, relayLevels = {};
 const peers = new Map(); // memberId -> { pc, audioEl, analyser }
 let myMemberId = '';
@@ -1337,9 +1337,19 @@ async function joinCall() {
   inCall = true; muted = false;
   await callApi('join');
   updateCallButtons();
+  startRelayReceive();
   if (relayMode) {
-    startRelay();
+    startRelayCapture();
     callStatus('وضع بديل شغال: الصوت بيعدي على السيرفر (تأخير بسيط)');
+  } else {
+    setTimeout(() => {
+      if (!inCall || relaySending) return;
+      const anyConnected = [...peers.values()].some(p => p.pc.connectionState === 'connected');
+      if (!anyConnected && lastCallMembers.length > 1) {
+        startRelayCapture();
+        callStatus('الاتصال المباشر ما ظبطش — شغلت الوضع البديل، الصوت بيعدي على السيرفر');
+      }
+    }, 8000);
   }
   toast(myRole === 'viewer' ? '🎙️ دخلت المكالمة سماع بس 👀' : '🎙️ دخلت المكالمة يا دولي');
   poll();
@@ -1380,11 +1390,13 @@ async function toggleShare() {
     await makeOffer(mid, p);
   }
   await callApi('sharing', { sharing: true });
+  startScreenFrames();
   document.getElementById('callShareBtn').textContent = '🛑 وقّف المشاركة';
   showScreen(screenStream, 'شاشتك انت 🖥️');
   toast('🖥️ شاشتك بتتشارك دلوقتي');
 }
 async function stopShare() {
+  if (screenFrameTimer) { clearInterval(screenFrameTimer); screenFrameTimer = null; }
   if (!screenStream) return;
   const track = screenStream.getVideoTracks()[0];
   screenStream.getTracks().forEach(t => t.stop());
@@ -1402,6 +1414,8 @@ async function stopShare() {
 function showScreen(stream, label) {
   const wrap = document.getElementById('screenWrap');
   const vid = document.getElementById('screenVideo');
+  vid.classList.remove('hidden');
+  document.getElementById('screenImg').classList.add('hidden');
   vid.srcObject = stream;
   document.getElementById('screenLabel').textContent = '🖥️ ' + label;
   wrap.classList.remove('hidden');
@@ -1505,6 +1519,12 @@ function renderCall(d) {
     box.appendChild(div);
   });
   lastCallMembers = members;
+  if (inCall) receiveScreenFrame(d.screen);
+  if (inCall && !d.screen && !screenStream && lastScreenSeq) {
+    lastScreenSeq = 0;
+    document.getElementById('screenWrap').classList.add('hidden');
+    document.getElementById('screenImg').classList.add('hidden');
+  }
   // Drain signaling — strictly in order (offer before its ICE candidates)
   (d.signals || []).forEach(sig => { signalChain = signalChain.then(() => handleSignal(sig)).catch(() => {}); });
   if (!inCall || relayMode) return;
@@ -1597,7 +1617,12 @@ function sessionStats() {
   return parts.join('\n');
 }
 // ---------- Relayed audio fallback (no WebRTC): PCM16 16kHz via server ----------
-function startRelay() {
+function startRelayReceive() {
+  if (!relayTimer) relayTimer = setInterval(relayReceive, 300);
+}
+function startRelayCapture() {
+  if (relaySending) return;
+  relaySending = true;
   if (myRole !== 'viewer' && localStream) {
     try {
       relayCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -1630,9 +1655,10 @@ function startRelay() {
       relayNode.connect(relayCtx.destination);
     } catch (e) { callStatus('مش عارف أشغل وضع الصوت البديل: ' + (e && e.message || e)); }
   }
-  relayTimer = setInterval(relayReceive, 300);
 }
 function stopRelay() {
+  relaySending = false;
+  if (screenFrameTimer) { clearInterval(screenFrameTimer); screenFrameTimer = null; }
   if (relayTimer) { clearInterval(relayTimer); relayTimer = null; }
   if (relayNode) { try { relayNode.disconnect(); } catch (e) {} relayNode = null; }
   if (relayCtx) { try { relayCtx.close(); } catch (e) {} relayCtx = null; }
@@ -1674,6 +1700,47 @@ function playRelayChunk(memberId, b64) {
     const startAt = Math.max(now + 0.05, relayNextPlay[memberId] || 0);
     src.start(startAt);
     relayNextPlay[memberId] = startAt + buffer.duration;
+  } catch (e) {}
+}
+function startScreenFrames() {
+  if (screenFrameTimer) return;
+  const vid = document.createElement('video');
+  vid.muted = true; vid.playsInline = true;
+  vid.srcObject = screenStream;
+  vid.play().catch(() => {});
+  const canvas = document.createElement('canvas');
+  screenFrameTimer = setInterval(() => {
+    if (!screenStream || !vid.videoWidth) return;
+    const w = Math.min(1280, vid.videoWidth);
+    canvas.width = w;
+    canvas.height = Math.round(vid.videoHeight * w / vid.videoWidth);
+    canvas.getContext('2d').drawImage(vid, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      fetch('/api/rooms/' + encodeURIComponent(code) + '/call-screen', {
+        method: 'POST',
+        headers: { 'x-password': password, 'x-user-id': userId, 'Content-Type': 'image/jpeg' },
+        body: blob,
+      }).catch(() => {});
+    }, 'image/jpeg', 0.6);
+  }, 800);
+}
+async function receiveScreenFrame(screen) {
+  if (!screen || screen.seq === lastScreenSeq) return;
+  if (screen.memberId === myMemberId) { lastScreenSeq = screen.seq; return; }
+  lastScreenSeq = screen.seq;
+  try {
+    const r = await fetch('/api/rooms/' + encodeURIComponent(code) + '/call-screen', { headers: { 'x-password': password, 'x-user-id': userId } });
+    if (!r.ok) return;
+    const blob = await r.blob();
+    const img = document.getElementById('screenImg');
+    const old = img.src;
+    img.src = URL.createObjectURL(blob);
+    if (old && old.startsWith('blob:')) setTimeout(() => URL.revokeObjectURL(old), 2000);
+    img.classList.remove('hidden');
+    document.getElementById('screenVideo').classList.add('hidden');
+    document.getElementById('screenLabel').textContent = '🖥️ شاشة ' + screen.name;
+    document.getElementById('screenWrap').classList.remove('hidden');
   } catch (e) {}
 }
 function linkify(el, text) {
