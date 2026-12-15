@@ -100,6 +100,11 @@ function roomPublic(room, userId) {
     callMembers: [...(room.callMembers || [])].map(uid => { const u = room.users.get(uid); return u ? { memberId: u.memberId || '', name: u.name || 'ضيف', avatar: u.avatar || '', color: u.color || avatarColor(u.name), sharing: !!u.sharing, isMe: uid === userId, audioSeq: u.audioSeq || 0 } : null; }).filter(Boolean),
     signals: (() => { const q = room.signalQueue && room.signalQueue.get(userId); if (!q || !q.length) return []; room.signalQueue.set(userId, []); return q; })(),
     screen: (room.screenFrame && Date.now() - room.screenFrame.time < 5000) ? { seq: room.screenFrame.seq, name: room.screenFrame.name, memberId: room.screenFrame.memberId } : null,
+    cams: room.camFrames ? [...room.camFrames.values()].filter(c => Date.now() - c.time < 5000).map(c => ({ memberId: c.memberId, name: c.name, seq: c.seq })) : [],
+    tasks: room.tasks || [],
+    poll: room.poll ? { question: room.poll.question, by: room.poll.by, options: room.poll.options.map(o => ({ text: o.text, votes: o.votes.size })), myVote: room.poll.options.findIndex(o => o.votes.has(userId)), total: room.poll.options.reduce((a, o) => a + o.votes.size, 0) } : null,
+    annotations: (room.annotations || []).filter(a => Date.now() - a.time < 6000),
+    timer: (room.timer && room.timer.endsAt > Date.now()) ? room.timer : null,
     messages: (room.messages || []).filter(mm => !mm.expiresAt || mm.expiresAt > Date.now()),
     storageBytes: roomStorageBytes(room),
     maxRoomMB: MAX_ROOM_MB,
@@ -295,6 +300,7 @@ const server = http.createServer(async (req, res) => {
         viewerPasswordHash: viewerPassword ? hashPassword(viewerPassword, salt) : null,
         pinnedFileId: null, textUpdatedBy: '',
         callMembers: new Set(), signalQueue: new Map(), audioQueues: new Map(), screenFrame: null,
+        camFrames: new Map(), tasks: [], poll: null, annotations: [], timer: null,
         text: '', textUpdatedAt: null, files: new Map(), messages: [], voices: new Map(),
         users: new Map([[userId, { lastSeen: Date.now(), name: userName, avatar: userAvatar, color: avatarColor(userName), memberId: crypto.randomUUID().slice(0, 8) }]]),
         locked: false,
@@ -606,6 +612,93 @@ const server = http.createServer(async (req, res) => {
       if (!room.screenFrame) return sendJson(res, 404, { error: 'مفيش شاشة بتتشارك' });
       res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' });
       return res.end(room.screenFrame.buf);
+    }
+    // Relayed camera frames (JPEG snapshots per member)
+    if (sub === 'call-cam' && req.method === 'POST') {
+      if (!room.callMembers || !room.callMembers.has(userId)) return sendJson(res, 403, { error: 'انت مش في المكالمة' });
+      const chunks = []; let size = 0;
+      await new Promise((resolve) => {
+        req.on('data', (c) => { size += c.length; if (size <= 262144) chunks.push(c); });
+        req.on('end', resolve); req.on('error', resolve);
+      });
+      const u = room.users.get(userId);
+      if (!room.camFrames) room.camFrames = new Map();
+      const prev = room.camFrames.get(userId);
+      room.camFrames.set(userId, { seq: (prev ? prev.seq + 1 : 1), buf: Buffer.concat(chunks), name: u ? u.name : 'ضيف', memberId: u ? u.memberId : '', time: Date.now() });
+      notifyRoom(room);
+      return sendJson(res, 200, { ok: true });
+    }
+    if (sub === 'call-cam' && req.method === 'GET') {
+      const memberId = url.searchParams.get('memberId') || '';
+      let frame = null;
+      if (room.camFrames) for (const c of room.camFrames.values()) if (c.memberId === memberId) frame = c;
+      if (!frame) return sendJson(res, 404, { error: 'مفيش كاميرا' });
+      res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' });
+      return res.end(frame.buf);
+    }
+    // Shared tasks checklist
+    if (req.method === 'POST' && sub === 'tasks') {
+      const body = await readJson(req, 16 * 1024).catch(() => ({}));
+      if (!room.tasks) room.tasks = [];
+      const me = room.users.get(userId);
+      if (body.action === 'add') {
+        const text = String(body.text || '').trim().slice(0, 200);
+        if (!text) return sendJson(res, 400, { error: 'اكتب المهمة الأول' });
+        room.tasks.push({ id: crypto.randomUUID().slice(0, 8), text, done: false, by: me ? me.name : 'ضيف', doneBy: '', time: Date.now() });
+      } else if (body.action === 'toggle') {
+        const t = room.tasks.find(x => x.id === body.id);
+        if (t) { t.done = !t.done; t.doneBy = t.done ? (me ? me.name : 'ضيف') : ''; }
+      } else if (body.action === 'delete') {
+        room.tasks = room.tasks.filter(x => x.id !== body.id);
+      } else if (body.action === 'clear-done') {
+        room.tasks = room.tasks.filter(x => !x.done);
+      }
+      touch(room, userId);
+      return sendJson(res, 200, { ok: true, tasks: room.tasks });
+    }
+    // Quick poll
+    if (req.method === 'POST' && sub === 'poll') {
+      const body = await readJson(req, 16 * 1024).catch(() => ({}));
+      const me = room.users.get(userId);
+      if (body.action === 'create') {
+        const question = String(body.question || '').trim().slice(0, 200);
+        const options = (Array.isArray(body.options) ? body.options : []).map(o => String(o).trim().slice(0, 80)).filter(Boolean).slice(0, 6);
+        if (!question || options.length < 2) return sendJson(res, 400, { error: 'اكتب سؤال واختيارين على الأقل' });
+        room.poll = { question, by: me ? me.name : 'ضيف', options: options.map(text => ({ text, votes: new Set() })) };
+      } else if (body.action === 'vote' && room.poll) {
+        const idx = parseInt(body.index, 10);
+        room.poll.options.forEach(o => o.votes.delete(userId));
+        if (room.poll.options[idx]) room.poll.options[idx].votes.add(userId);
+      } else if (body.action === 'end') {
+        room.poll = null;
+      }
+      touch(room, userId);
+      return sendJson(res, 200, { ok: true });
+    }
+    // Screen annotation strokes (normalized points, fade after 6s)
+    if (req.method === 'POST' && sub === 'annotate') {
+      const body = await readJson(req, 64 * 1024).catch(() => ({}));
+      const points = (Array.isArray(body.points) ? body.points : []).slice(0, 200).map(p => [Math.max(0, Math.min(1, Number(p[0]) || 0)), Math.max(0, Math.min(1, Number(p[1]) || 0))]);
+      if (points.length < 2) return sendJson(res, 400, { error: 'ارسم خط الأول' });
+      const me = room.users.get(userId);
+      if (!room.annotations) room.annotations = [];
+      room.annotations = room.annotations.filter(a => Date.now() - a.time < 6000);
+      room.annotations.push({ id: crypto.randomUUID().slice(0, 8), points, color: String(body.color || '#ff3355').slice(0, 16), name: me ? me.name : 'ضيف', time: Date.now() });
+      notifyRoom(room);
+      return sendJson(res, 200, { ok: true });
+    }
+    // Meeting timer
+    if (req.method === 'POST' && sub === 'timer') {
+      const body = await readJson(req, 16 * 1024).catch(() => ({}));
+      const me = room.users.get(userId);
+      if (body.action === 'set') {
+        const mins = Math.max(1, Math.min(480, parseInt(body.minutes, 10) || 0));
+        room.timer = { endsAt: Date.now() + mins * 60000, label: String(body.label || 'الاجتماع').slice(0, 60), by: me ? me.name : 'ضيف' };
+      } else if (body.action === 'clear') {
+        room.timer = null;
+      }
+      touch(room, userId);
+      return sendJson(res, 200, { ok: true });
     }
     // Typing indicator (expires by itself after 4s)
     if (req.method === 'POST' && sub === 'typing') {
