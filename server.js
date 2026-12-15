@@ -97,7 +97,7 @@ function roomPublic(room, userId) {
     myRole: (room.users.get(userId) || {}).role || 'member',
     pinnedFileId: room.pinnedFileId || null,
     textUpdatedBy: room.textUpdatedBy || '',
-    callMembers: [...(room.callMembers || [])].map(uid => { const u = room.users.get(uid); return u ? { memberId: u.memberId || '', name: u.name || 'ضيف', avatar: u.avatar || '', color: u.color || avatarColor(u.name), sharing: !!u.sharing, isMe: uid === userId } : null; }).filter(Boolean),
+    callMembers: [...(room.callMembers || [])].map(uid => { const u = room.users.get(uid); return u ? { memberId: u.memberId || '', name: u.name || 'ضيف', avatar: u.avatar || '', color: u.color || avatarColor(u.name), sharing: !!u.sharing, isMe: uid === userId, audioSeq: u.audioSeq || 0 } : null; }).filter(Boolean),
     signals: (() => { const q = room.signalQueue && room.signalQueue.get(userId); if (!q || !q.length) return []; room.signalQueue.set(userId, []); return q; })(),
     messages: (room.messages || []).filter(mm => !mm.expiresAt || mm.expiresAt > Date.now()),
     storageBytes: roomStorageBytes(room),
@@ -293,7 +293,7 @@ const server = http.createServer(async (req, res) => {
         expiresAt: ttlMin ? Date.now() + ttlMin * 60000 : null,
         viewerPasswordHash: viewerPassword ? hashPassword(viewerPassword, salt) : null,
         pinnedFileId: null, textUpdatedBy: '',
-        callMembers: new Set(), signalQueue: new Map(),
+        callMembers: new Set(), signalQueue: new Map(), audioQueues: new Map(),
         text: '', textUpdatedAt: null, files: new Map(), messages: [], voices: new Map(),
         users: new Map([[userId, { lastSeen: Date.now(), name: userName, avatar: userAvatar, color: avatarColor(userName), memberId: crypto.randomUUID().slice(0, 8) }]]),
         locked: false,
@@ -351,7 +351,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 401, { error: 'مستني موافقة مسؤول الغرفة' });
     }
     const myRole = (room.users.get(userId) || {}).role || 'member';
-    if (myRole === 'viewer' && req.method !== 'GET' && !['seen', 'leave', 'profile', 'call', 'signal'].includes(sub)) {
+    if (myRole === 'viewer' && req.method !== 'GET' && !['seen', 'leave', 'profile', 'call', 'signal', 'call-audio'].includes(sub)) {
       return sendJson(res, 403, { error: 'انت في وضع المشاهدة بس يا دولي 👀' });
     }
 
@@ -560,6 +560,33 @@ const server = http.createServer(async (req, res) => {
       room.signalQueue.set(toUserId, q);
       notifyRoom(room);
       return sendJson(res, 200, { ok: true });
+    }
+    // Relayed call audio fallback (browsers without WebRTC): raw PCM16 16kHz chunks
+    if (sub === 'call-audio' && req.method === 'POST') {
+      if (!room.callMembers || !room.callMembers.has(userId)) return sendJson(res, 403, { error: 'انت مش في المكالمة' });
+      const seq = parseInt(req.headers['x-seq'], 10) || 0;
+      const chunks = []; let size = 0;
+      await new Promise((resolve) => {
+        req.on('data', (c) => { size += c.length; if (size <= 65536) chunks.push(c); });
+        req.on('end', resolve); req.on('error', resolve);
+      });
+      if (!room.audioQueues) room.audioQueues = new Map();
+      const q = room.audioQueues.get(userId) || [];
+      q.push({ seq, buf: Buffer.concat(chunks), time: Date.now() });
+      while (q.length > 40) q.shift();
+      room.audioQueues.set(userId, q);
+      const u = room.users.get(userId);
+      if (u) u.audioSeq = seq;
+      return sendJson(res, 200, { ok: true });
+    }
+    if (sub === 'call-audio' && req.method === 'GET') {
+      const memberId = url.searchParams.get('memberId') || '';
+      const from = parseInt(url.searchParams.get('from'), 10) || 0;
+      let senderId = null;
+      for (const [uid, u] of room.users.entries()) if (u.memberId === memberId) { senderId = uid; break; }
+      if (!senderId || !room.audioQueues) return sendJson(res, 200, { chunks: [] });
+      const q = (room.audioQueues.get(senderId) || []).filter(c => c.seq > from).slice(-12);
+      return sendJson(res, 200, { chunks: q.map(c => ({ seq: c.seq, b64: c.buf.toString('base64') })) });
     }
     // Typing indicator (expires by itself after 4s)
     if (req.method === 'POST' && sub === 'typing') {
