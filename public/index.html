@@ -388,11 +388,13 @@
   .poll-bar { position: absolute; inset: 0; background: rgba(0,0,0,0.12); transform-origin: right; }
   .timer-banner { background: var(--warn-bg); color: var(--warn-text); border: var(--warn-border); font-weight: 900; text-align: center; border-radius: 12px; padding: 10px; margin-bottom: 10px; font-size: 18px; }
   .screen-stage { position: relative; }
-  body.call-popup header, body.call-popup .hero, body.call-popup #homeView,
-  body.call-popup .note-box, body.call-popup #chatSearch, body.call-popup #pinnedBar,
-  body.call-popup #chatLog, body.call-popup #typingLine, body.call-popup .expire-row,
-  body.call-popup .room-actions, body.call-popup #onlineLine, body.call-popup #onlineNames,
-  body.call-popup .room-col + .room-col { display: none !important; }
+  body.call-popup h1, body.call-popup .meme, body.call-popup .greet, body.call-popup .sub,
+  body.call-popup .shaabi-tag, body.call-popup .chips, body.call-popup .themes, body.call-popup .warn,
+  body.call-popup #home, body.call-popup #roomTitle, body.call-popup #adminBadge,
+  body.call-popup #pendingBox, body.call-popup .code, body.call-popup #onlineLine,
+  body.call-popup #onlineNames, body.call-popup .room-col + .room-col,
+  body.call-popup .room-col > *:not(#timerBanner):not(#callBar),
+  body.call-popup #room > *:not(.room-grid):not(#connBanner):not(#graceBanner) { display: none !important; }
   body.call-popup .room-grid { grid-template-columns: 1fr !important; }
   body.call-popup .screen-wrap video, body.call-popup #screenImg { max-height: 70vh !important; }
   #annotateCanvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
