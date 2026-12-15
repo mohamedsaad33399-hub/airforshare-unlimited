@@ -105,6 +105,7 @@ function roomPublic(room, userId) {
     poll: room.poll ? { question: room.poll.question, by: room.poll.by, options: room.poll.options.map(o => ({ text: o.text, votes: o.votes.size })), myVote: room.poll.options.findIndex(o => o.votes.has(userId)), total: room.poll.options.reduce((a, o) => a + o.votes.size, 0) } : null,
     annotations: (room.annotations || []).filter(a => Date.now() - a.time < 6000),
     timer: (room.timer && room.timer.endsAt > Date.now()) ? room.timer : null,
+    callSettings: room.callSettings || { call: true, camera: true, screen: true },
     messages: (room.messages || []).filter(mm => !mm.expiresAt || mm.expiresAt > Date.now()),
     storageBytes: roomStorageBytes(room),
     maxRoomMB: MAX_ROOM_MB,
@@ -301,6 +302,7 @@ const server = http.createServer(async (req, res) => {
         pinnedFileId: null, textUpdatedBy: '',
         callMembers: new Set(), signalQueue: new Map(), audioQueues: new Map(), screenFrame: null,
         camFrames: new Map(), tasks: [], poll: null, annotations: [], timer: null,
+        callSettings: { call: true, camera: true, screen: true },
         text: '', textUpdatedAt: null, files: new Map(), messages: [], voices: new Map(),
         users: new Map([[userId, { lastSeen: Date.now(), name: userName, avatar: userAvatar, color: avatarColor(userName), memberId: crypto.randomUUID().slice(0, 8) }]]),
         locked: false,
@@ -547,7 +549,10 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req, 16 * 1024).catch(() => ({}));
       if (!room.callMembers) room.callMembers = new Set();
       const u = room.users.get(userId);
-      if (body.action === 'join') room.callMembers.add(userId);
+      if (body.action === 'join') {
+        if (room.callSettings && room.callSettings.call === false && !isAdminOf(room, userId)) return sendJson(res, 403, { error: 'المسؤول قافل المكالمة في الغرفة دي 🔒' });
+        room.callMembers.add(userId);
+      }
       else if (body.action === 'leave') { room.callMembers.delete(userId); if (u) u.sharing = false; }
       else if (body.action === 'sharing') { if (u) u.sharing = !!body.sharing; }
       touch(room, userId);
@@ -597,6 +602,7 @@ const server = http.createServer(async (req, res) => {
     }
     // Relayed screen frames fallback (JPEG snapshots, latest only)
     if (sub === 'call-screen' && req.method === 'POST') {
+      if (room.callSettings && room.callSettings.screen === false && !isAdminOf(room, userId)) return sendJson(res, 403, { error: 'المسؤول قافل مشاركة الشاشة في الغرفة دي 🔒' });
       if (!room.callMembers || !room.callMembers.has(userId)) return sendJson(res, 403, { error: 'انت مش في المكالمة' });
       const chunks = []; let size = 0;
       await new Promise((resolve) => {
@@ -615,6 +621,7 @@ const server = http.createServer(async (req, res) => {
     }
     // Relayed camera frames (JPEG snapshots per member)
     if (sub === 'call-cam' && req.method === 'POST') {
+      if (room.callSettings && room.callSettings.camera === false && !isAdminOf(room, userId)) return sendJson(res, 403, { error: 'المسؤول قافل الكاميرا في الغرفة دي 🔒' });
       if (!room.callMembers || !room.callMembers.has(userId)) return sendJson(res, 403, { error: 'انت مش في المكالمة' });
       const chunks = []; let size = 0;
       await new Promise((resolve) => {
@@ -699,6 +706,15 @@ const server = http.createServer(async (req, res) => {
       }
       touch(room, userId);
       return sendJson(res, 200, { ok: true });
+    }
+    // Admin call controls: enable/disable call, camera, screen share for the room
+    if (req.method === 'POST' && sub === 'call-settings') {
+      if (!isAdminOf(room, userId)) return sendJson(res, 403, { error: 'بس مسؤول الغرفة يقدر يتحكم في المكالمة' });
+      const body = await readJson(req, 16 * 1024).catch(() => ({}));
+      if (!room.callSettings) room.callSettings = { call: true, camera: true, screen: true };
+      ['call', 'camera', 'screen'].forEach(k => { if (body[k] !== undefined) room.callSettings[k] = !!body[k]; });
+      touch(room, userId);
+      return sendJson(res, 200, { ok: true, callSettings: room.callSettings });
     }
     // Typing indicator (expires by itself after 4s)
     if (req.method === 'POST' && sub === 'typing') {
