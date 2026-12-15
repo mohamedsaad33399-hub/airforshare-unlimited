@@ -409,8 +409,11 @@
   .call-tile .avatar { width: 76px; height: 76px; font-size: 38px; }
   .call-tile .tile-name { font-weight: 900; }
   .call-tile.speaking { outline: 3px solid #25d366; }
-  .call-stage .cam-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 0; }
-  .call-stage .cam-tile { width: auto; max-width: none; }
+  .call-stage .cam-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 400px)); justify-content: center; gap: 12px; margin: 0; }
+  .call-stage .cam-tile { width: auto; max-width: 400px; }
+  .call-tiles { grid-template-columns: repeat(auto-fit, minmax(150px, 260px)); justify-content: center; }
+  .cam-grid { justify-content: center; }
+  .cam-tile { width: 220px; }
   .call-stage .cam-tile img, .call-stage .cam-tile video { aspect-ratio: 4/3; }
   .call-controls { display: flex; justify-content: center; gap: 14px; padding: 18px 14px 26px; flex-wrap: wrap; }
   .call-controls button { width: 62px; height: 62px; border-radius: 50%; font-size: 25px; padding: 0; margin: 0; display: flex; align-items: center; justify-content: center; }
@@ -1874,6 +1877,7 @@ async function toggleCam() {
   const vid = document.createElement('video');
   vid.muted = true; vid.playsInline = true; vid.srcObject = camStream;
   vid.play().catch(() => {});
+  showOwnCamPreview();
   const canvas = document.createElement('canvas');
   camTimer = setInterval(() => {
     if (!camStream || !vid.videoWidth) return;
@@ -1888,6 +1892,7 @@ async function toggleCam() {
 }
 function stopCam() {
   if (camTimer) { clearInterval(camTimer); camTimer = null; }
+  hideOwnCamPreview();
   if (camStream) {
     const track = camStream.getVideoTracks()[0];
     camStream.getTracks().forEach(t => t.stop());
@@ -1897,6 +1902,32 @@ function stopCam() {
       if (sender) { p.pc.removeTrack(sender); makeOffer(mid, p); }
     }
   }
+}
+function showOwnCamPreview() {
+  const grid = document.getElementById('camGrid');
+  let tile = grid.querySelector('[data-cam="own"]');
+  if (!tile) {
+    tile = document.createElement('div');
+    tile.className = 'cam-tile';
+    tile.setAttribute('data-cam', 'own');
+    tile.setAttribute('data-live', '1');
+    tile.innerHTML = '<img alt="كاميرتك"><span>📷 انت</span>';
+    grid.prepend(tile);
+  }
+  let vid = tile.querySelector('video');
+  if (!vid) {
+    vid = document.createElement('video');
+    vid.autoplay = true; vid.playsInline = true; vid.muted = true;
+    vid.style.cssText = 'width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:12px;background:#000;display:block;transform:scaleX(-1);';
+    tile.insertBefore(vid, tile.firstChild);
+  }
+  vid.srcObject = camStream;
+  vid.play().catch(() => {});
+  tile.querySelector('img').style.display = 'none';
+}
+function hideOwnCamPreview() {
+  const tile = document.querySelector('[data-cam="own"]');
+  if (tile) tile.remove();
 }
 function showCamVideo(memberId, name, stream) {
   const grid = document.getElementById('camGrid');
@@ -1930,6 +1961,7 @@ async function receiveCams(d) {
   const cams = inCall ? (d.cams || []) : [];
   const seen = new Set();
   for (const c of cams) {
+    if (c.memberId === myMemberId) { seen.add('own'); continue; }
     seen.add(c.memberId);
     let tile = grid.querySelector('[data-cam="' + c.memberId + '"]');
     if (!tile) {
