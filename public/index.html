@@ -1480,8 +1480,7 @@ async function toggleShare() {
   if (screenStream) { stopShare(); return; }
   if (callSettings.screen === false && !isAdmin) { toast('🔒 المسؤول قافل مشاركة الشاشة في الغرفة دي'); return; }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
-    toast('🖥️ مشاركة الشاشة من الكمبيوتر بس يا دولي — الموبايل يتفرج ويسمع');
-    return;
+    return phoneShareFallback();
   }
   try {
     screenStream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 20, width: { max: 1920 } } });
@@ -1498,13 +1497,92 @@ async function toggleShare() {
   showScreen(screenStream, 'شاشتك انت 🖥️');
   toast('🖥️ شاشتك بتتشارك دلوقتي');
 }
+let phoneShareStream = null, phoneShareTimer = null;
+async function phoneShareFallback() {
+  const choice = await showModal({
+    icon: '🖥️', title: 'مشاركة من التليفون',
+    body: 'متصفح التليفون ما بيسمحش بمشاركة الشاشة نفسها، بس تقدر تشارك بالكاميرا الخلفية أو تعرض صورة للكل.',
+    buttons: [
+      { label: '📷 الكاميرا الخلفية', value: 'cam' },
+      { label: '🖼️ صورة من الجهاز', value: 'img' },
+      { label: 'إلغاء', value: null },
+    ],
+  });
+  if (choice === 'cam') {
+    try {
+      phoneShareStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: 1280, height: 720 } });
+    } catch (e) { toast('📷 مش عارف أوصل للكاميرا الخلفية'); return; }
+    screenStream = phoneShareStream;
+    const track = screenStream.getVideoTracks()[0];
+    track.onended = () => stopShare();
+    for (const [mid, p] of peers) {
+      p.pc.addTrack(track, screenStream);
+      await makeOffer(mid, p);
+    }
+    await callApi('sharing', { sharing: true });
+    startScreenFrames();
+    document.getElementById('callShareBtn').textContent = '🛑 وقّف المشاركة';
+    showScreen(screenStream, 'كاميرتك الخلفية 📷');
+    syncCallScreen();
+    toast('📷 الكاميرا الخلفية بتتشارك دلوقتي');
+  } else if (choice === 'img') {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.onchange = async () => {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = async () => {
+        const canvas = document.createElement('canvas');
+        const w = Math.min(1024, img.naturalWidth);
+        canvas.width = w;
+        canvas.height = Math.round(img.naturalHeight * w / img.naturalWidth);
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        await callApi('sharing', { sharing: true });
+        const send = () => canvas.toBlob((blob) => {
+          if (!blob) return;
+          fetch('/api/rooms/' + encodeURIComponent(code) + '/call-screen', { method: 'POST', headers: { 'x-password': password, 'x-user-id': userId, 'Content-Type': 'image/jpeg' }, body: blob }).catch(() => {});
+        }, 'image/jpeg', 0.7);
+        send();
+        phoneShareTimer = setInterval(send, 3000);
+        screenStream = { getVideoTracks: () => [], getTracks: () => [], _imageShare: true };
+        document.getElementById('callShareBtn').textContent = '🛑 وقّف المشاركة';
+        const wrap = document.getElementById('screenWrap');
+        const sImg = document.getElementById('screenImg');
+        sImg.src = url;
+        sImg.classList.remove('hidden');
+        document.getElementById('screenVideo').classList.add('hidden');
+        document.getElementById('screenLabel').textContent = '🖼️ الصورة اللي بتعرضها';
+        wrap.classList.remove('hidden');
+        syncCallScreen();
+        toast('🖼️ الصورة بتتعرض للكل');
+      };
+      img.src = url;
+    };
+    input.click();
+  }
+}
 async function stopShare() {
   if (screenFrameTimer) { clearInterval(screenFrameTimer); screenFrameTimer = null; }
+  if (phoneShareTimer) { clearInterval(phoneShareTimer); phoneShareTimer = null; }
+  phoneShareStream = null;
   if (!screenStream) return;
+  if (screenStream._imageShare) {
+    screenStream = null;
+    for (const [mid] of peers) sendSignal(mid, 'screen-off', {});
+    await callApi('sharing', { sharing: false });
+    document.getElementById('callShareBtn').textContent = '🖥️ شارك شاشتك';
+    document.getElementById('screenWrap').classList.add('hidden');
+    syncCallScreen();
+    return;
+  }
   const track = screenStream.getVideoTracks()[0];
   screenStream.getTracks().forEach(t => t.stop());
   screenStream = null;
   for (const [mid, p] of peers) {
+    sendSignal(mid, 'screen-off', {});
     const sender = p.pc.getSenders().find(sn => sn.track === track);
     if (sender) p.pc.removeTrack(sender);
     await makeOffer(mid, p);
@@ -1557,6 +1635,7 @@ function makePeer(memberId, name) {
       if (e.streams[0] && peer.camStreamIds.has(e.streams[0].id)) {
         showCamVideo(memberId, peer.name, e.streams[0]);
         e.track.onended = () => hideCamVideo(memberId);
+        e.track.onmute = () => hideCamVideo(memberId);
       } else {
         remoteScreenLive = true;
         showScreen(e.streams[0], 'شاشة ' + (peer.name || 'حد في المكالمة'));
@@ -1683,6 +1762,15 @@ async function handleSignal(sig) {
     } catch (e) {}
   } else if (sig.type === 'cam-stream' && peer) {
     peer.camStreamIds.add(sig.data && sig.data.streamId);
+  } else if (sig.type === 'cam-off') {
+    hideCamVideo(sig.from);
+  } else if (sig.type === 'screen-off') {
+    remoteScreenLive = false;
+    if (!screenStream) {
+      document.getElementById('screenWrap').classList.add('hidden');
+      document.getElementById('screenVideo').srcObject = null;
+      document.getElementById('screenImg').classList.add('hidden');
+    }
   } else if (sig.type === 'ice') {
     if (!peer) peer = makePeer(sig.from, sig.fromName);
     if (peer.remoteSet) { try { await peer.pc.addIceCandidate(new RTCIceCandidate(sig.data)); } catch (e) {} }
@@ -1898,6 +1986,7 @@ function stopCam() {
     camStream.getTracks().forEach(t => t.stop());
     camStream = null;
     for (const [mid, p] of peers) {
+      sendSignal(mid, 'cam-off', {});
       const sender = p.pc.getSenders().find(sn => sn.track === track);
       if (sender) { p.pc.removeTrack(sender); makeOffer(mid, p); }
     }
@@ -1987,7 +2076,7 @@ async function receiveCams(d) {
       } catch (e) {}
     }
   }
-  [...grid.children].forEach(tile => { if (!seen.has(tile.getAttribute('data-cam')) && tile.getAttribute('data-live') !== '1') tile.remove(); });
+  [...grid.children].forEach(tile => { if (!seen.has(tile.getAttribute('data-cam'))) tile.remove(); });
 }
 // ---------- Tasks ----------
 function tasksApi(body) {
