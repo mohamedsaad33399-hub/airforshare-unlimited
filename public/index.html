@@ -375,6 +375,20 @@
   .screen-wrap video { width: 100%; max-height: 60vh; border-radius: 14px; background: #000; }
   .screen-label { font-weight: 900; margin-bottom: 6px; }
   .msg { font-size: var(--chat-font, 15px); }
+  .cam-grid { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+  .cam-tile { position: relative; width: 160px; max-width: 44vw; }
+  .cam-tile img { width: 100%; aspect-ratio: 4/3; object-fit: cover; border-radius: 12px; background: #000; display: block; }
+  .cam-tile span { position: absolute; bottom: 6px; inset-inline-start: 8px; background: rgba(0,0,0,0.65); color: #fff; font-size: 12px; font-weight: 800; border-radius: 8px; padding: 2px 8px; }
+  .task-item { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-weight: 700; }
+  .task-item input[type=checkbox] { width: 22px; height: 22px; flex: none; }
+  .task-item .task-text { flex: 1; }
+  .task-item.done .task-text { text-decoration: line-through; opacity: 0.6; }
+  .task-item button { margin: 0; padding: 4px 10px; font-size: 12px; min-height: 32px; }
+  .poll-opt { display: block; width: 100%; text-align: start; margin-top: 8px; position: relative; overflow: hidden; }
+  .poll-bar { position: absolute; inset: 0; background: rgba(0,0,0,0.12); transform-origin: right; }
+  .timer-banner { background: var(--warn-bg); color: var(--warn-text); border: var(--warn-border); font-weight: 900; text-align: center; border-radius: 12px; padding: 10px; margin-bottom: 10px; font-size: 18px; }
+  .screen-stage { position: relative; }
+  #annotateCanvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
   .lightbox { position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,0.92); display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 12px; }
   .lightbox img { max-width: 94vw; max-height: 80vh; border-radius: 14px; box-shadow: 0 20px 60px rgba(0,0,0,0.6); }
   .lightbox .lb-row { display: flex; gap: 10px; align-items: center; color: #fff; font-weight: 800; }
@@ -508,6 +522,8 @@
       <button class="secondary" onclick="exportChat()">📄 صدّر الشات</button>
       <button class="secondary" onclick="fontSize(-1)" title="صغّر خط الشات">A-</button>
       <button class="secondary" onclick="fontSize(1)" title="كبّر خط الشات">A+</button>
+      <button class="secondary" onclick="setTimer()">⏱️ مؤقت اجتماع</button>
+      <button class="secondary" onclick="shareLocation()">📍 ابعت موقعي</button>
       <button class="secondary hidden" id="lockBtn" onclick="toggleLock()">🔓 اقفل باب الغرفة</button>
       <button class="secondary" onclick="leaveRoom()">اخرج من الغرفة</button>
       <button id="endBtn" class="danger hidden" onclick="endSession()">قفل الجلسة وامسح كل حاجة</button>
@@ -516,20 +532,25 @@
     <p class="muted" id="onlineNames"></p>
     <div class="room-grid">
     <div class="room-col">
+    <div id="timerBanner" class="timer-banner hidden"></div>
     <div class="call-bar" id="callBar">
       <div class="call-head">
         <span class="call-title" id="callTitle">🎙️ المكالمة الصوتية</span>
         <button id="callJoinBtn" onclick="joinCall()">انضم للمكالمة 🎙️</button>
         <button class="secondary hidden" id="callMuteBtn" onclick="toggleMute()">🔇 اكتم الميك</button>
         <button class="secondary hidden" id="callShareBtn" onclick="toggleShare()">🖥️ شارك شاشتك</button>
+        <button class="secondary hidden" id="callCamBtn" onclick="toggleCam()">📷 افتح الكاميرا</button>
         <button class="danger hidden" id="callLeaveBtn" onclick="leaveCall()">اخرج من المكالمة</button>
       </div>
       <div class="call-members" id="callMembers"></div>
+      <div class="cam-grid" id="camGrid"></div>
       <div class="note-meta" id="callStatus"></div>
-      <div class="screen-wrap hidden" id="screenWrap"><div class="screen-label" id="screenLabel"></div><video id="screenVideo" autoplay playsinline></video><img id="screenImg" class="hidden" style="width:100%;max-height:60vh;object-fit:contain;border-radius:14px;background:#000;" alt="الشاشة المشتركة"></div>
+      <div class="screen-wrap hidden" id="screenWrap"><div class="screen-label" id="screenLabel"></div><div class="screen-stage"><video id="screenVideo" autoplay playsinline></video><img id="screenImg" class="hidden" style="width:100%;max-height:60vh;object-fit:contain;border-radius:14px;background:#000;" alt="الشاشة المشتركة"><canvas id="annotateCanvas"></canvas></div><div class="note-meta">🖊️ ارسم على الشاشة عشان تأشر لزمايلك</div></div>
       <div id="callAudios" class="hidden"></div>
     </div>
     <div class="note-box"><div class="note-meta">📝 نوتة الغرفة المشتركة <span id="noteMeta"></span></div><textarea id="roomNote" placeholder="اكتب هنا أي حاجة للفريق كله... أرقام طلبات، مهام، عناوين" oninput="noteChanged()"></textarea></div>
+    <div class="note-box"><div class="note-meta">✅ مهام الغرفة المشتركة</div><div id="taskList"></div><div class="row" style="margin-top:8px;"><input id="taskInput" placeholder="مهمة جديدة..." style="flex:1;"><button onclick="addTask()">ضيف ➕</button></div></div>
+    <div class="note-box" id="pollBox"><div class="note-meta">🗳️ تصويت سريع</div><div id="pollBody"><button class="secondary" onclick="createPoll()">اعمل تصويت 🗳️</button></div></div>
     <label>الشات 💬 — كل رسالة وملف بيبان باسم اللي بعتها</label>
     <input id="chatSearch" class="search-input" placeholder="🔎 دوّر في الشات..." oninput="rerender()">
     <div id="pinnedBar" class="pinned-bar hidden"></div>
@@ -773,6 +794,11 @@ function renderState(d) {
   document.getElementById('micBtn').disabled = isViewer;
   document.getElementById('roomNote').disabled = isViewer;
   renderCall(d);
+  renderTasks(d);
+  renderPoll(d);
+  renderTimer(d);
+  receiveCams(d);
+  drawAnnotations(d);
   const noteEl = document.getElementById('roomNote');
   if (document.activeElement !== noteEl && noteEl.value !== (d.text || '')) noteEl.value = d.text || '';
   document.getElementById('noteMeta').textContent = d.textUpdatedBy ? '— آخر تعديل: ' + d.textUpdatedBy : '';
@@ -1357,6 +1383,7 @@ async function joinCall() {
 async function leaveCall(silent) {
   if (!inCall) return;
   inCall = false;
+  stopCam();
   stopRelay();
   for (const [, p] of peers) { try { p.pc.close(); } catch (e) {} if (p.audioEl) p.audioEl.remove(); }
   peers.clear();
@@ -1424,6 +1451,7 @@ function updateCallButtons() {
   document.getElementById('callJoinBtn').classList.toggle('hidden', inCall);
   document.getElementById('callMuteBtn').classList.toggle('hidden', !inCall || myRole === 'viewer');
   document.getElementById('callShareBtn').classList.toggle('hidden', !inCall || myRole === 'viewer');
+  document.getElementById('callCamBtn').classList.toggle('hidden', !inCall || myRole === 'viewer');
   document.getElementById('callLeaveBtn').classList.toggle('hidden', !inCall);
 }
 function callStatus(text) { const st = document.getElementById('callStatus'); if (st) st.textContent = text; }
@@ -1743,6 +1771,213 @@ async function receiveScreenFrame(screen) {
     document.getElementById('screenWrap').classList.remove('hidden');
   } catch (e) {}
 }
+// ---------- Camera relay ----------
+let camStream = null, camTimer = null;
+const camLastSeq = {};
+async function toggleCam() {
+  if (camStream) { stopCam(); document.getElementById('callCamBtn').textContent = '📷 افتح الكاميرا'; return; }
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
+  } catch (e) { toast('📷 مش عارف أوصل للكاميرا — اسمح للموقع بالكاميرا'); return; }
+  document.getElementById('callCamBtn').textContent = '📷 اقفل الكاميرا';
+  const vid = document.createElement('video');
+  vid.muted = true; vid.playsInline = true; vid.srcObject = camStream;
+  vid.play().catch(() => {});
+  const canvas = document.createElement('canvas');
+  camTimer = setInterval(() => {
+    if (!camStream || !vid.videoWidth) return;
+    canvas.width = 480; canvas.height = Math.round(vid.videoHeight * 480 / vid.videoWidth);
+    canvas.getContext('2d').drawImage(vid, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      fetch('/api/rooms/' + encodeURIComponent(code) + '/call-cam', { method: 'POST', headers: { 'x-password': password, 'x-user-id': userId, 'Content-Type': 'image/jpeg' }, body: blob }).catch(() => {});
+    }, 'image/jpeg', 0.55);
+  }, 700);
+  toast('📷 الكاميرا شغالة');
+}
+function stopCam() {
+  if (camTimer) { clearInterval(camTimer); camTimer = null; }
+  if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+}
+async function receiveCams(d) {
+  const grid = document.getElementById('camGrid');
+  const cams = inCall ? (d.cams || []) : [];
+  const seen = new Set();
+  for (const c of cams) {
+    seen.add(c.memberId);
+    let tile = grid.querySelector('[data-cam="' + c.memberId + '"]');
+    if (!tile) {
+      tile = document.createElement('div');
+      tile.className = 'cam-tile';
+      tile.setAttribute('data-cam', c.memberId);
+      tile.innerHTML = '<img alt="كاميرا"><span></span>';
+      grid.appendChild(tile);
+    }
+    tile.querySelector('span').textContent = '📷 ' + c.name + (c.memberId === myMemberId ? ' (انت)' : '');
+    if (camLastSeq[c.memberId] !== c.seq) {
+      camLastSeq[c.memberId] = c.seq;
+      try {
+        const r = await fetch('/api/rooms/' + encodeURIComponent(code) + '/call-cam?memberId=' + encodeURIComponent(c.memberId), { headers: { 'x-password': password, 'x-user-id': userId } });
+        if (r.ok) {
+          const blob = await r.blob();
+          const img = tile.querySelector('img');
+          const old = img.src;
+          img.src = URL.createObjectURL(blob);
+          if (old && old.startsWith('blob:')) setTimeout(() => URL.revokeObjectURL(old), 2000);
+        }
+      } catch (e) {}
+    }
+  }
+  [...grid.children].forEach(tile => { if (!seen.has(tile.getAttribute('data-cam'))) tile.remove(); });
+}
+// ---------- Tasks ----------
+function tasksApi(body) {
+  return fetch('/api/rooms/' + encodeURIComponent(code) + '/tasks', { method: 'POST', headers: {'Content-Type':'application/json','x-password': password,'x-user-id': userId}, body: JSON.stringify(body) }).then(() => poll()).catch(() => {});
+}
+function addTask() {
+  const inp = document.getElementById('taskInput');
+  const text = inp.value.trim();
+  if (!text) return;
+  inp.value = '';
+  tasksApi({ action: 'add', text });
+}
+function renderTasks(d) {
+  const box = document.getElementById('taskList');
+  const tasks = d.tasks || [];
+  box.innerHTML = tasks.length ? '' : '<div class="note-meta">لسه مفيش مهام — ضيف أول مهمة 👇</div>';
+  tasks.forEach(t => {
+    const div = document.createElement('div');
+    div.className = 'task-item' + (t.done ? ' done' : '');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox'; cb.checked = !!t.done;
+    cb.onchange = () => tasksApi({ action: 'toggle', id: t.id });
+    const sp = document.createElement('span');
+    sp.className = 'task-text';
+    sp.textContent = t.text + (t.done && t.doneBy ? ' — خلصها ' + t.doneBy + ' ✅' : ' — ضافها ' + (t.by || ''));
+    const del = document.createElement('button');
+    del.className = 'danger'; del.textContent = '🗑️';
+    del.onclick = () => tasksApi({ action: 'delete', id: t.id });
+    div.appendChild(cb); div.appendChild(sp); div.appendChild(del);
+    box.appendChild(div);
+  });
+}
+// ---------- Poll ----------
+function pollApi(body) {
+  return fetch('/api/rooms/' + encodeURIComponent(code) + '/poll', { method: 'POST', headers: {'Content-Type':'application/json','x-password': password,'x-user-id': userId}, body: JSON.stringify(body) }).then(() => poll()).catch(() => {});
+}
+async function createPoll() {
+  const q = await nicePrompt('سؤال التصويت 🗳️', '');
+  if (!q) return;
+  const opts = await nicePrompt('الاختيارات مفصولة بفاصلة (مثال: أيوه، لأ)', '');
+  if (!opts) return;
+  const options = opts.split(/[,،]/).map(x => x.trim()).filter(Boolean);
+  if (options.length < 2) { toast('اكتب اختيارين على الأقل'); return; }
+  pollApi({ action: 'create', question: q, options });
+}
+function renderPoll(d) {
+  const body = document.getElementById('pollBody');
+  if (!d.poll) {
+    body.innerHTML = '<button class="secondary" onclick="createPoll()">اعمل تصويت 🗳️</button>';
+    return;
+  }
+  body.innerHTML = '';
+  const q = document.createElement('div');
+  q.style.fontWeight = '900';
+  q.textContent = d.poll.question + ' — عمله ' + d.poll.by + ' (' + d.poll.total + ' صوت)';
+  body.appendChild(q);
+  d.poll.options.forEach((o, i) => {
+    const b = document.createElement('button');
+    b.className = 'secondary poll-opt';
+    const pct = d.poll.total ? Math.round(o.votes * 100 / d.poll.total) : 0;
+    b.innerHTML = '<span class="poll-bar" style="width:' + pct + '%"></span>';
+    const label = document.createElement('span');
+    label.style.position = 'relative';
+    label.textContent = (d.poll.myVote === i ? '✅ ' : '') + o.text + ' — ' + o.votes + ' (' + pct + '%)';
+    b.appendChild(label);
+    b.onclick = () => pollApi({ action: 'vote', index: i });
+    body.appendChild(b);
+  });
+  const end = document.createElement('button');
+  end.className = 'danger'; end.textContent = 'اقفل التصويت';
+  end.style.marginTop = '8px';
+  end.onclick = () => pollApi({ action: 'end' });
+  body.appendChild(end);
+}
+// ---------- Timer + location ----------
+async function setTimer() {
+  const mins = await nicePrompt('مؤقت الاجتماع كام دقيقة؟ ⏱️', '30');
+  if (!mins) return;
+  const n = parseInt(mins, 10);
+  if (!n || n < 1) { toast('اكتب عدد دقايق صح'); return; }
+  await fetch('/api/rooms/' + encodeURIComponent(code) + '/timer', { method: 'POST', headers: {'Content-Type':'application/json','x-password': password,'x-user-id': userId}, body: JSON.stringify({ action: 'set', minutes: n, label: 'الاجتماع' }) }).catch(() => {});
+  toast('⏱️ المؤقت اشتغل: ' + n + ' دقيقة');
+  poll();
+}
+let timerEndsAt = null, timerLabel = '';
+function renderTimer(d) {
+  timerEndsAt = d.timer ? d.timer.endsAt : null;
+  timerLabel = d.timer ? d.timer.label : '';
+  updateTimerBanner();
+}
+function updateTimerBanner() {
+  const banner = document.getElementById('timerBanner');
+  if (!timerEndsAt) { banner.classList.add('hidden'); return; }
+  const left = Math.max(0, timerEndsAt - Date.now());
+  const m = Math.floor(left / 60000), sec = Math.floor((left % 60000) / 1000);
+  banner.textContent = '⏱️ ' + timerLabel + ' فاضل ' + m + ':' + String(sec).padStart(2, '0');
+  banner.classList.remove('hidden');
+  if (left === 0) { banner.textContent = '⏰ وقت ' + timerLabel + ' خلص يا دولي!'; beep(); timerEndsAt = null; setTimeout(() => banner.classList.add('hidden'), 8000); }
+}
+setInterval(updateTimerBanner, 1000);
+function shareLocation() {
+  if (!navigator.geolocation) { toast('📍 المتصفح مش داعم الموقع'); return; }
+  toast('📍 بجيب موقعك…');
+  navigator.geolocation.getCurrentPosition((pos) => {
+    const lat = pos.coords.latitude.toFixed(6), lng = pos.coords.longitude.toFixed(6);
+    document.getElementById('chatInput').value = '📍 مكاني: https://maps.google.com/?q=' + lat + ',' + lng;
+    sendMessage();
+  }, () => toast('📍 معرفتش أجيب الموقع — اسمح للموقع بالمكان'), { timeout: 10000 });
+}
+// ---------- Screen annotation ----------
+let drawing = null;
+function drawAnnotations(d) {
+  const canvas = document.getElementById('annotateCanvas');
+  const stage = canvas.parentElement;
+  const w = stage.clientWidth, h = stage.clientHeight;
+  if (!w || !h) return;
+  if (canvas.width !== w) canvas.width = w;
+  if (canvas.height !== h) canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, w, h);
+  const strokes = (d.annotations || []).slice();
+  if (drawing && drawing.length > 1) strokes.push({ points: drawing, color: '#ff3355', time: Date.now() });
+  strokes.forEach(a => {
+    const age = Date.now() - a.time;
+    ctx.strokeStyle = a.color || '#ff3355';
+    ctx.globalAlpha = Math.max(0.15, 1 - age / 6000);
+    ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath();
+    a.points.forEach((p, i) => { const x = p[0] * w, y = p[1] * h; if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+    ctx.stroke();
+  });
+  ctx.globalAlpha = 1;
+}
+(function initAnnotate() {
+  const canvas = document.getElementById('annotateCanvas');
+  const pos = (e) => {
+    const r = canvas.getBoundingClientRect();
+    const t = e.touches ? e.touches[0] : e;
+    return [Math.max(0, Math.min(1, (t.clientX - r.left) / r.width)), Math.max(0, Math.min(1, (t.clientY - r.top) / r.height))];
+  };
+  canvas.addEventListener('pointerdown', (e) => { drawing = [pos(e)]; });
+  canvas.addEventListener('pointermove', (e) => { if (drawing) { drawing.push(pos(e)); if (lastState) drawAnnotations(lastState); } });
+  canvas.addEventListener('pointerup', () => {
+    if (drawing && drawing.length > 1) {
+      fetch('/api/rooms/' + encodeURIComponent(code) + '/annotate', { method: 'POST', headers: {'Content-Type':'application/json','x-password': password,'x-user-id': userId}, body: JSON.stringify({ points: drawing, color: '#ff3355' }) }).then(() => poll()).catch(() => {});
+    }
+    drawing = null;
+  });
+})();
 function linkify(el, text) {
   const parts = String(text).split(/(https?:\/\/[^\s]+)/g);
   parts.forEach(part => {
